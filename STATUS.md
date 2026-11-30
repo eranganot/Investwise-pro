@@ -86,7 +86,12 @@ Gate: full suite on local Postgres 16, four shards (the sandbox suspends long ba
 `0b469bc` under the sandbox's Python 3.13 (3.13 strips docstring indentation, so `getsource().replace(__doc__, '')`
 no longer matches; shown with a 4-line probe on 3.12 vs 3.13). CI runs 3.12. Ruff clean on app and tests.
 
-**Smoke.** `scripts/smoke/smoke-pr168-quality-momentum-live.ps1` (read-only): SMOKE_RESULT.
+**Smoke.** `scripts/smoke/smoke-pr168-quality-momentum-live.ps1` (read-only), production `f7d8c45`, 2026-11-30 10:5x
+Asia/Jerusalem: **PASS 12 / FAIL 0 / SKIP 0**. Quality Momentum 5 `explore_only=false` with the new badges; it is a
+different bet from the held 2x Gold; 2x Trend Risk Parity is now flagged as a GOLD bet (100%, it holds UGL as a leg) --
+correct, where before it was a false US-stock clash; the refresh route answers GET with 405; Gold Trend (1x) is still the
+same bet as 2x Gold; plan flavor reads 1; Today builds with no degraded agent. Pre-deploy run against `0b469bc` failed
+sections 1 and 3 as expected, which validated the field names.
 
 **Opened.** C43 (the goal solve's window moves with the sleeves in the call; the review card's arrows share one baseline
 while each option had its own -- INFERRED), C44 (the flavor report, not reproduced).
