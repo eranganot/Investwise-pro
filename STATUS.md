@@ -62,7 +62,9 @@ Production was repaired by hand first: re-applying the sleeve at 35% re-armed QQ
 
 **Tests.** `test_pr169_an_unfunded_sleeve_keeps_its_cap.py` (3; 1 fails on HEAD). Gate: full suite on local Postgres 16 in four shards: 3,115 passed, 1 failed -- the same Python-3.13-only
 `test_the_two_cards_are_gone_from_the_source` as PR 168 (fails on HEAD too; CI runs 3.12). Ruff clean.
-**Smoke.** `scripts/smoke/smoke-pr169-unfunded-sleeve-keeps-its-cap.ps1` (read-only): SMOKE169.
+**Smoke.** `scripts/smoke/smoke-pr169-unfunded-sleeve-keeps-its-cap.ps1` (read-only), production `0a88a29`, 2026-11-30 12:23 Asia/Jerusalem: **PASS 5 / FAIL 0 / SKIP 0** -- BIL
+and QQQ each carry one sleeve-owned 35.0% cap; Today builds, no degraded agent. The purge claim is held at the next
+30-minute evaluator runs: the QQQ cap must still be listed.
 
 **Opened.** C45: the "arm protective rules" card offers a QQQ rebalance band at a fixed +-3, and the moment it is armed
 the band tuner offers +-5 ("QQQ drifts ~4.0 points in a normal month"). Two generators, two answers, two taps.
