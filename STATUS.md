@@ -1,6 +1,6 @@
 # InvestWise Pro — Status
 
-_Last updated: 2026-11-16 by Claude (PR 167: a planned name may reach its plan weight; C39 closed, C40-C41 opened). Last product PR: **167**. **Active plan:** [`docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md`](docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md) (start a new session there). Sleeve plan [`docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md`](docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md): **complete** (PR 131-136b); follow-ups in BACKLOG P14-P19, O6, V3, C15-C17. 2026-10-22 review: PR 139-148 plan in the review doc. Gate until GitHub Actions minutes reset on 2026-11-01: full suite on local SQLite and local Postgres (Python 3.12), ruff on app and tests, and the PR's smoke against a locally served build; then the same smoke on production after deploy._
+_Last updated: 2026-11-30 by Claude (PR 168: Quality Momentum 5 is a live sleeve; the market map names every fund; a sleeve keeps the flavor; C43-C44 opened). Last product PR: **168**. **Active plan:** [`docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md`](docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md) (start a new session there). Sleeve plan [`docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md`](docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md): **complete** (PR 131-136b); follow-ups in BACKLOG P14-P19, O6, V3, C15-C17. 2026-10-22 review: PR 139-148 plan in the review doc. Gate until GitHub Actions minutes reset on 2026-11-01: full suite on local SQLite and local Postgres (Python 3.12), ruff on app and tests, and the PR's smoke against a locally served build; then the same smoke on production after deploy._
 
 **What this file is:** the changelog. Newest first, one `## PR NN — …` entry per shipped PR, covering what changed, why,
 how it was verified (tests, smoke result with SHA, QA), and what is still broken on purpose. Add an entry every time you ship.
@@ -35,6 +35,61 @@ how it was verified (tests, smoke result with SHA, QA), and what is still broken
   - ~~Delete the untracked `candidate_search.py` draft~~ and ~~commit the v8 / v2.2 plans + Plan-tab design~~: done by
     Claude 2026-10-11 (PR #3).
   - Rotate the GitHub PAT and the Railway token.
+
+---
+
+## PR 168 -- Quality Momentum 5 is a live sleeve; 2x Gold is a gold bet; a sleeve keeps the flavor (D151)
+
+**Asks (owner, 2026-11-30).** "Make [Quality Momentum 5] choosable and live"; on the same-bet clash, "fix the measure"; on
+missing prices, "rank the rest"; and "Investment flavor is not changing whatever I'm doing".
+
+**Why Quality Momentum 5 now.** Measured on production with the optimiser's own solve (`POST /plan/optimizer/compare`,
+read-only, 105 + 180 books): the book as held (2x Gold 35% + core) has a 0.1% goal chance; Trend-Filtered Leveraged
+Nasdaq 35% + Quality Momentum 5 35% (+ a gold leg) measured 12-16% with a 28-33% chance of halving -- the best inside the
+30% halving limit. It trails SPY alone (D133's reason to park it), and he chose it knowing that (D151).
+
+**1. Same bet -- root cause, PROVEN.** `/plan/sleeves` listed Quality Momentum 5 as the same bet as the held 2x Gold
+sleeve: "both are bets on US large-cap stocks (99.1%)", and 2x Trend Risk Parity at 66.7%. Reproduced with
+`sleeve_diversity.profile`: 2x Gold's profile was `{"US large-cap stocks": 1.0}`. `market_of` reads any unlisted 1-5
+letter ticker as a single US stock, and **UGL** (and **UBT**, 2x Treasuries) were not in `MARKET`. Ruled out: the shared
+core (the profiles hold no core tickers -- my first explanation to the owner said the core, and was wrong); correlation
+(stored QM5 vs 2x Gold 0.117, under the 0.80 limit). Silent because a fund falling through to "US stock" raises no error
+and the clash reads as a plausible sentence. Blast radius: every pair with 2x Gold or 2x Trend Risk Parity on one side
+and a stock-picking or UGL/UBT sleeve on the other; the optimiser never tried those adds (`candidates` skips look-alikes).
+Fix: UGL -> Gold, UBT -> US Treasuries, SPXL/TNA/UDOW/IWM/DIA named; a class share (BRK-B) is a stock. Guard test: no
+catalogue fund and no 2x/3x fund the app knows may read as a single stock.
+
+**2. Quality Momentum 5 is selectable.** `explore_only` dropped (the mechanism stays, tested on another id); badges say
+it picks 5 US stocks monthly and trails the S&P alone. It runs through the existing signal path, as GTAA-5 does:
+`apply` puts the sleeve in BIL, the signal picks the five names, the sleeve follows the signal, and the owner trades.
+
+**3. The live signal ranks the rest.** Before: one missing ticker of 113 abstained the whole signal, and `evaluate`
+aligned every stock on one intersected calendar (no `late=`, unlike the backtest), so one gapped or stale name could cut
+the window or make the feed read as stale. Now `strategy_signal_service.usable`: anchors (BIL, the SPY gate) must be
+priced; a universe name with no close or an older one than the anchors' is skipped, up to 10% of the universe
+(`int()`: a 5-ETF universe like GTAA-5 stays exactly as strict); the evaluation aligns with `late=` as the backtest
+does. The skipped names are kept in `kv_settings` (`sigskip:`) and the flip card says "Ranked N of M names: no fresh
+price for ...". New `POST /strategies/signal/refresh` (ANALYST) runs the 06:15 evaluation for this book now, so a sleeve
+just added does not sit in BIL until the next morning. Places no order.
+
+**4. Applying a sleeve kept writing Depth 3 -- PROVEN, fixed.** `as_legacy_strategy` hard-codes `preferred_depth: 3`
+and `apply_strategy` wrote it on every apply. Reproduced in a test (set 1, apply a sleeve, read 3). Now only a whole-book
+static family brings a flavor. **This was not the owner's report:** live, his saved Depth 1 was on the server (read back)
+and the same save/reopen flow in the desktop browser showed the new value; no apply happened in between. Open as C44,
+with one candidate not ruled out: Claude's own restore to Depth 3 during that session's earlier (approved) test.
+
+**Tests.** `test_pr168_every_fund_has_a_market.py` (5; 4 fail on HEAD), `test_pr168_signal_ranks_the_rest.py` (6),
+`test_pr168_applying_a_sleeve_keeps_the_flavor.py` (2; 1 fails on HEAD); `test_pr134d_more_hedges.py` and
+`test_pr136a_book_optimizer.py` updated (Quality Momentum 5 is addable; Explore-only still refused, on a patched id).
+Gate: full suite on local Postgres 16, four shards (the sandbox suspends long background runs): 3,112 passed, 1 failed --
+`test_no_card_rewrites_the_target.py::test_the_two_cards_are_gone_from_the_source`, which fails identically on HEAD
+`0b469bc` under the sandbox's Python 3.13 (3.13 strips docstring indentation, so `getsource().replace(__doc__, '')`
+no longer matches; shown with a 4-line probe on 3.12 vs 3.13). CI runs 3.12. Ruff clean on app and tests.
+
+**Smoke.** `scripts/smoke/smoke-pr168-quality-momentum-live.ps1` (read-only): SMOKE_RESULT.
+
+**Opened.** C43 (the goal solve's window moves with the sleeves in the call; the review card's arrows share one baseline
+while each option had its own -- INFERRED), C44 (the flavor report, not reproduced).
 
 ---
 

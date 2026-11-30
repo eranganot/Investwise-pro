@@ -224,6 +224,17 @@
   must fail on HEAD. Validate the instrument before believing the number.
 - **D36 · 2026-10-07 (PR 104c.1) · `conftest.py` fails the run on any unregistered skip; caches have TTL settings tests can zero.**
 - **D37 · 2026-10-05 (PR 94) · CI cancels duplicate runs for the same SHA.**
+- **D151 · 2026-11-30 (PR 168) · Quality Momentum 5 is a live sleeve; a stock ranking skips a few unpriced names; the
+  market map names every fund.** Owner reversed D133 for this one ranking ("build it live"): alone it trails SPY (13.8 vs
+  15.4%/yr over 10 years), but beside a leveraged Nasdaq sleeve it raises the goal's odds (Trend-Filtered Leveraged Nasdaq
+  35% + Quality Momentum 5 35% measured 12-16% vs 0.1% for the book as held, 2026-11-30, `/plan/optimizer/compare`) --
+  by adding swing, not return, and he chose that knowingly. The monthly pick runs through the existing signal path (as
+  GTAA-5); the five names arrive as a signal and are traded by the owner, never by the app. Missing prices (owner: "rank
+  the rest"): a universe name with no close, or one older than the anchors', is skipped and the card names it; past 10%
+  of the universe the signal abstains; an anchor (BIL, the SPY gate) missing still abstains. Same bet (owner: "fix the
+  measure"): the cause was UGL and UBT missing from the ticker -> market map, so 2x Gold read as a US-stock bet; every
+  catalogue fund is now mapped and a test keeps it so. Applying a sleeve no longer writes Depth 3 over the owner's
+  Investment flavor. *Why:* owner, 2026-11-30, after seeing the measured odds. -> PR 168
 - **D150 · 2026-11-16 (PR 167) · A name the plan asks for may be held up to its plan weight; the single-name cap is for
   everything else.** Owner chose "plan wins" over "the 35% cap wins" for a sleeve parked in a ticker the core also holds
   (QQQ: 35% sleeve + 7.3% core = 42.3% under a 35% cap). The plan-wide cap is lifted to the planned weight per name; a

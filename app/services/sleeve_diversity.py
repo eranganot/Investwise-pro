@@ -54,23 +54,27 @@ MARKET: dict[str, str] = {
     **{t: "Nasdaq-100" for t in ("QQQ", "QQQM", "QLD", "TQQQ")},
     "PSQ": "Nasdaq-100 (inverse)", "SQQQ": "Nasdaq-100 (inverse)", "QID": "Nasdaq-100 (inverse)",
     **{t: "US semiconductors" for t in ("SMH", "SOXX", "SOXL", "USD")},
-    **{t: "S&P 500" for t in ("SPY", "VOO", "IVV", "SPLG", "SSO", "UPRO")},
+    **{t: "S&P 500" for t in ("SPY", "VOO", "IVV", "SPLG", "SSO", "UPRO", "SPXL")},
     "SH": "S&P 500 (inverse)", "SDS": "S&P 500 (inverse)",
     **{t: "US total market" for t in ("VTI", "ITOT", "SCHB")},
     **{t: "US small-cap value" for t in ("AVUV", "VBR", "IJS")},
     "MTUM": "US momentum factor", "QUAL": "US quality factor", "USMV": "US low-volatility factor",
     **{t: "US dividend stocks" for t in ("SCHD", "VIG", "DVY")},
     **{t: CASH for t in ("BIL", "SHV", "SGOV", "CASH")},
-    **{t: "US Treasuries" for t in ("IEF", "TLT", "TMF", "SHY", "GOVT", "EDV", "ZROZ")},
+    **{t: "US Treasuries" for t in ("IEF", "TLT", "TMF", "UBT", "SHY", "GOVT", "EDV", "ZROZ")},
     **{t: "US bonds" for t in ("BND", "AGG")},
-    **{t: "Gold" for t in ("GLD", "IAU", "GLDM", "SGOL")},
+    # UGL and UBT were missing (PR 168): an unlisted ticker reads as a single US
+    # stock, so 2x Gold looked like a US large-cap bet and clashed with every
+    # stock-picking sleeve, and 2x Trend Risk Parity with 2x Gold.
+    **{t: "Gold" for t in ("GLD", "IAU", "GLDM", "SGOL", "UGL")},
     **{t: "Broad commodities" for t in ("DBC", "PDBC", "GSG", "COMT")},
     "USO": "Oil", "DBA": "Agriculture", "SLV": "Silver",
     **{t: "Managed futures" for t in ("KMLM", "DBMF", "CTA", "WTMF")},
     **{t: "Non-US developed stocks" for t in ("EFA", "VEA", "IEFA")},
     **{t: "Non-US stocks" for t in ("VXUS", "ACWX", "IXUS")},
     **{t: "Emerging markets" for t in ("EEM", "VWO", "IEMG")},
-    "SCZ": "Non-US small caps",
+    "SCZ": "Non-US small caps", "TNA": "US small caps", "IWM": "US small caps",
+    "DIA": "Dow Jones 30", "UDOW": "Dow Jones 30",
     **{t: "US real estate" for t in ("VNQ", "XLRE")},
     "XLK": "US tech sector", "TECL": "US tech sector", "XLV": "US healthcare sector",
     "XLF": "US financials sector", "FAS": "US financials sector", "XLE": "US energy sector",
@@ -86,9 +90,10 @@ def market_of(ticker: str) -> str:
     t = (ticker or "").upper()
     if t in MARKET:
         return MARKET[t]
-    if t.isalpha() and len(t) <= 5:
+    if t.replace("-", "").replace(".", "").isalpha() and len(t) <= 6:
         # An individual US listing a selection rule ranks (AAPL, NVDA, ...).
-        # Funds are all named above; anything else that looks like a stock is one.
+        # Funds are all named above; anything else that looks like a stock is one,
+        # a class share (BRK-B) included.
         return US_STOCKS
     return t
 

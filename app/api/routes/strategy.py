@@ -350,6 +350,22 @@ async def strategy_signal(session: AsyncSession = Depends(get_session),
     return await sigs.peek_user(session, user)
 
 
+@router.post("/strategies/signal/refresh",
+             dependencies=[Depends(require_role(Role.ANALYST))])
+async def refresh_strategy_signal(session: AsyncSession = Depends(get_session),
+                                  user: User = Depends(acting_user)) -> dict:
+    """PR 168: run the 06:15 signal evaluation now, for this book only.
+
+    Records exactly what the nightly job would (a first run sets the baseline the
+    sleeve then follows; a change becomes a pending flip card). For a sleeve just
+    added -- Quality Momentum 5 picks its five names here -- so it does not sit in
+    its fall-back until the next morning. Places no order. Slow: it fetches the
+    recent closes of every ticker the sleeves rank (113 for Quality Momentum 5).
+    """
+    from app.services import strategy_signal_service as sigs
+    return await sigs.evaluate_user(session, user)
+
+
 @router.post("/strategies/signal/ack",
              dependencies=[Depends(require_role(Role.ANALYST))])
 async def ack_strategy_signal(strategy_id: str | None = None,

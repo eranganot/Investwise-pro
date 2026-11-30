@@ -24,11 +24,14 @@ VOL = "btm_vol_target_tqqq"
 # --------------------------------------------------------------------------- #
 # candidates (pure)
 # --------------------------------------------------------------------------- #
-def test_candidates_never_add_a_look_alike_or_an_explore_only_and_remove_each():
+def test_candidates_never_add_a_look_alike_or_an_explore_only_and_remove_each(monkeypatch):
+    monkeypatch.setitem(cat.get("div_kmlm"), "explore_only", True)
     cs = bo.candidates({VOL: 40.0}, {})
     adds = {c["sleeve"] for c in cs if c["kind"] == "add"}
     assert "btm_trend_tqqq" not in adds and "div_qqq_trend_short" not in adds
-    assert "r2_quality_momentum_5" not in adds
+    assert "div_kmlm" not in adds
+    # PR 168 (D151): Quality Momentum 5 is no longer Explore-only.
+    assert "r2_quality_momentum_5" in adds
     assert "div_dbmf" in adds
     assert [c["sleeve"] for c in cs if c["kind"] == "remove"] == [VOL]
 

@@ -502,10 +502,12 @@ async def apply_strategy(session: AsyncSession, user: User, strategy_id: str,
     # one question, and the older one was wrong by 23 points.
     #
     # objective / risk_tolerance only for a static family. See the docstring.
+    # PR 168: the flavor too. A sleeve wrote the catalogue's hard-coded Depth 3
+    # over the owner's own choice on every apply; only a whole-book family brings one.
     _guardrails = {} if is_sleeve else {"objective": s["objective"],
-                                        "risk_tolerance": s["risk_tolerance"]}
-    await upsert_plan(session, user, preferred_depth=s.get("preferred_depth"),
-                      **_guardrails)
+                                        "risk_tolerance": s["risk_tolerance"],
+                                        "preferred_depth": s.get("preferred_depth")}
+    await upsert_plan(session, user, **_guardrails)
     await session.commit()
     # The sleeve stops being decorative here: it becomes an enforced ceiling.
     caps = await _arm_sleeve_caps(session, user) if is_sleeve else []

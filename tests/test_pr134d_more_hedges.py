@@ -62,13 +62,23 @@ def test_the_borderline_pass_says_so():
     assert any("Borderline" in b for b in card["badges"])
 
 
-def test_the_stock_strategy_is_explore_only_and_refused_as_a_new_sleeve():
+def test_the_stock_strategy_can_be_added_as_a_sleeve_since_pr168():
+    """D151 (owner, 2026-11-30) replaces D101's Explore-only for Quality Momentum 5."""
     card = next(c for c in cat.as_plan_cards() if c["id"] == "r2_quality_momentum_5")
-    assert card["explore_only"] is True
+    assert card["explore_only"] is False
     with TestClient(m.app) as c:
         r = c.post("/api/v1/strategies/r2_quality_momentum_5/apply?sleeve_pct=15").json()
+    assert r.get("ok"), r
+    assert all(not x["explore_only"] for x in cat.as_plan_cards())
+
+
+def test_an_explore_only_strategy_is_still_refused_as_a_new_sleeve(monkeypatch):
+    """The mechanism stays for the next strategy that is measured but not buildable."""
+    entry = cat.get("div_kmlm")
+    monkeypatch.setitem(entry, "explore_only", True)
+    with TestClient(m.app) as c:
+        r = c.post("/api/v1/strategies/div_kmlm/apply?sleeve_pct=15").json()
     assert r["ok"] is False and r["error"] == "explore only", r
-    assert all(not x["explore_only"] for x in cat.as_plan_cards() if x["id"] != "r2_quality_momentum_5")
 
 
 def test_a_fund_hedge_can_be_added_as_a_sleeve():

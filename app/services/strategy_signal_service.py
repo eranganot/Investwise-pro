@@ -54,6 +54,54 @@ def _describe(target: dict, catalog_entry: dict) -> str:
     return legs
 
 
+#: PR 168 (owner, 2026-11-30): a stock ranking skips the names with no fresh
+#: close and ranks the rest, abstaining only when more than this share of its
+#: universe is unusable. int() rounds down, which keeps a 5-ETF universe
+#: (GTAA-5) as strict as before: 10% of 5 is 0, so one missing ETF abstains.
+MAX_SKIPPED_SHARE = 0.10
+
+
+def _last_date(rows) -> str:
+    return max((d for d, _ in rows), default="") if rows else ""
+
+
+def usable(spec: dict, series: dict) -> dict:
+    """Which of a spec's tickers today's signal may use.
+
+    Every ticker that anchors the rule (its base, gate, risk-off leg) must have a
+    price -- the rule cannot run without it. A selection rule's universe members
+    are different: one with no close, or whose newest close is older than the
+    anchors', is SKIPPED and the rest are ranked, up to `MAX_SKIPPED_SHARE` of
+    the universe. A skipped name is never ranked on an old, carried-forward price.
+
+    Returns {ok, spec, series, skipped}, or an abstention {ok: False, reason, detail}.
+    """
+    o = spec.get("overlay") or {}
+    uni = [str(t) for t in (o.get("universe") or [])] if o.get("kind") == "rank_select" else []
+    need = bt.tickers_needed(spec)
+    missing = sorted(tk for tk in need if tk not in uni and not series.get(tk))
+    if missing:
+        return {"ok": False, "reason": bt.MISSING_TICKER,
+                "detail": f"no price history for {', '.join(missing)}"}
+    if not uni:
+        return {"ok": True, "spec": spec, "series": series, "skipped": []}
+    late = bt.late_tickers(spec)
+    anchors = [tk for tk in need if tk not in late]
+    newest = max((_last_date(series[tk]) for tk in anchors), default="")
+    skipped = sorted(tk for tk in uni if _last_date(series.get(tk)) < newest or not series.get(tk))
+    allowed = int(len(uni) * MAX_SKIPPED_SHARE)
+    if len(skipped) > allowed:
+        return {"ok": False, "reason": bt.MISSING_TICKER,
+                "detail": (f"no fresh price for {len(skipped)} of {len(uni)} names "
+                           f"(at most {allowed} may be skipped): {', '.join(skipped[:12])}"
+                           f"{' ...' if len(skipped) > 12 else ''}")}
+    if not skipped:
+        return {"ok": True, "spec": spec, "series": series, "skipped": []}
+    keep = [tk for tk in uni if tk not in skipped]
+    return {"ok": True, "spec": {**spec, "overlay": {**o, "universe": keep}}, "skipped": skipped,
+            "series": {tk: rows for tk, rows in series.items() if tk not in skipped}}
+
+
 def evaluate(strategy_id: str, series: dict) -> dict:
     """Today's target for one strategy, or an abstention with a reason."""
     entry = strategy_catalog.get(strategy_id)
@@ -62,13 +110,14 @@ def evaluate(strategy_id: str, series: dict) -> dict:
     spec = strategy_catalog.backtestable(only=[strategy_id])
     if not spec:
         return {"ok": False, "reason": "UNKNOWN_STRATEGY", "detail": strategy_id}
-    spec = spec[0]
-
-    missing = [tk for tk in bt.tickers_needed(spec) if tk not in series]
-    if missing:
-        return {"ok": False, "reason": bt.MISSING_TICKER,
-                "detail": f"no price history for {', '.join(missing)}"}
-    dates, px = bt.align(series)
+    u = usable(spec[0], series)
+    if not u["ok"]:
+        return u
+    spec, series, skipped = u["spec"], u["series"], u["skipped"]
+    # Aligned as the backtest aligns (PR 126): a universe member JOINS the
+    # calendar rather than defining it, so one young or gapped stock cannot cut
+    # the window -- or, as its newest date, make the whole feed read as stale.
+    dates, px = bt.align(series, late=bt.late_tickers(spec))
     if len(dates) < 260:
         return {"ok": False, "reason": bt.INSUFFICIENT_HISTORY,
                 "detail": f"{len(dates)} sessions"}
@@ -100,10 +149,15 @@ def evaluate(strategy_id: str, series: dict) -> dict:
     regime["applied"] = False
 
     target = {k: round(v, 4) for k, v in (targets[-1] or {}).items() if v > 0.005}
-    return {"ok": True, "target": target, "as_of": latest,
-            "describes": _describe(target, entry),
-            "regime": regime,
-            "strategy_name": entry.get("name")}
+    out = {"ok": True, "target": target, "as_of": latest,
+           "describes": _describe(target, entry),
+           "regime": regime,
+           "strategy_name": entry.get("name")}
+    if skipped:
+        ranked = len((spec.get("overlay") or {}).get("universe") or [])
+        out["skipped"] = skipped
+        out["ranked_of"] = [ranked, ranked + len(skipped)]
+    return out
 
 
 def signal_card_id(strategy_id: str) -> str:
@@ -187,18 +241,17 @@ async def evaluate_user(session: AsyncSession, user: User) -> dict:
 
 async def _evaluate_one(session: AsyncSession, user: User, sid: str) -> dict:
     spec = strategy_catalog.backtestable(only=[sid])[0]
-    series, missing = _fetch(bt.tickers_needed(spec, regime_gate=True))
+    series, _no_data = _fetch(bt.tickers_needed(spec, regime_gate=True))
     # The regime indexes are observational for now, so losing one degrades the
-    # regime read rather than silencing the strategy signal entirely.
-    missing = [tk for tk in missing if tk in bt.tickers_needed(spec)]
-    if missing:
-        return {"ok": False, "strategy_id": sid,
-                "reason": bt.MISSING_TICKER, "detail": ", ".join(missing)}
+    # regime read rather than silencing the strategy signal entirely. What the
+    # rule itself needs is judged by `usable` inside `evaluate` (PR 168): a
+    # missing anchor abstains, a few missing universe stocks are skipped.
 
     res = evaluate(sid, series)
     if not res.get("ok"):
         return {**res, "strategy_id": sid}
     res = {**res, "strategy_id": sid}
+    await _store_skipped(session, user, sid, res)
 
     row = await _state(session, user.email, sid)
     target = res["target"]
@@ -222,6 +275,48 @@ async def _evaluate_one(session: AsyncSession, user: User, sid: str) -> dict:
     return {**res, "flipped": changed, "pending": row.flipped_at is not None,
             "previous_target": row.previous_target or {},
             "holds_released": await _step_stop_holds(session, user, sid, target)}
+
+
+SKIPPED_KV = "sigskip:"   # kv_settings.key is String(80): keep the prefix short
+
+
+async def _store_skipped(session: AsyncSession, user: User, sid: str, res: dict) -> None:
+    """PR 168: the names a stock ranking skipped today, for the flip card to say.
+
+    Kept in `kv_settings` beside the signal state rather than in a new column:
+    it is a caption for the card, not part of what the rule decided."""
+    import json
+
+    from app.models.tables import KVSetting
+    key = f"{SKIPPED_KV}{user.email}:{sid}"
+    row = await session.get(KVSetting, key)
+    if not res.get("skipped"):
+        if row is not None:
+            await session.delete(row)
+        return
+    val = json.dumps({"skipped": res["skipped"], "ranked_of": res.get("ranked_of"), "as_of": res.get("as_of")})
+    if row is None:
+        session.add(KVSetting(key=key, value=val))
+    else:
+        row.value = val
+
+
+async def _skipped_line(session: AsyncSession, user: User, sid: str) -> str | None:
+    import json
+
+    from app.models.tables import KVSetting
+    row = await session.get(KVSetting, f"{SKIPPED_KV}{user.email}:{sid}")
+    if row is None:
+        return None
+    try:
+        d = json.loads(row.value or "{}")
+    except ValueError:
+        return None
+    names, of = d.get("skipped") or [], d.get("ranked_of") or [None, None]
+    if not names:
+        return None
+    return (f"Ranked {of[0]} of {of[1]} names: no fresh price for {', '.join(names)}, "
+            f"so they were left out of this month's pick.")
 
 
 async def _step_stop_holds(session: AsyncSession, user: User, sid: str, target: dict) -> list[str]:
@@ -256,13 +351,11 @@ async def peek_user(session: AsyncSession, user: User) -> dict:
 
 async def _peek_one(session: AsyncSession, user: User, sid: str) -> dict:
     spec = strategy_catalog.backtestable(only=[sid])[0]
-    series, missing = _fetch(bt.tickers_needed(spec, regime_gate=True))
+    series, _no_data = _fetch(bt.tickers_needed(spec, regime_gate=True))
     # The regime indexes are observational for now, so losing one degrades the
-    # regime read rather than silencing the strategy signal entirely.
-    missing = [tk for tk in missing if tk in bt.tickers_needed(spec)]
-    if missing:
-        return {"ok": False, "strategy_id": sid,
-                "reason": bt.MISSING_TICKER, "detail": ", ".join(missing)}
+    # regime read rather than silencing the strategy signal entirely. What the
+    # rule itself needs is judged by `usable` inside `evaluate` (PR 168): a
+    # missing anchor abstains, a few missing universe stocks are skipped.
     res = evaluate(sid, series)
     row = await _state(session, user.email, sid)
     return {**res, "strategy_id": sid,
@@ -290,6 +383,7 @@ async def _pending_one(session: AsyncSession, user: User, sid: str) -> list[dict
     entry = strategy_catalog.get(sid) or {}
     now_txt = _describe(row.target or {}, entry)
     was_txt = _describe(row.previous_target or {}, entry)
+    skipped = await _skipped_line(session, user, sid)
     return [{
         "id": signal_card_id(sid),
         "dimension": "strategy",
@@ -332,7 +426,7 @@ async def _pending_one(session: AsyncSession, user: User, sid: str) -> list[dict
             "Your sleeve's target has already moved to match, so the funding card on "
             "Today can size and apply the tracked-book side in one tap.",
             "Mark as done once you have acted; Ignore records that you declined.",
-        ],
+        ] + ([skipped] if skipped else []),
     }]
 
 

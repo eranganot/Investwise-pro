@@ -420,14 +420,16 @@ CATALOG: list[dict] = [
     },
     {
         "id": "r2_quality_momentum_5",
-        # Explore only: live stock rotation (buying and rotating five names a
-        # month) is not built, so `apply_strategy` refuses it as a new sleeve.
-        "explore_only": True,
+        # Live since PR 168 (D151, owner 2026-11-30): was Explore-only (D101/D133)
+        # because it trails the S&P on its own; the owner chose it for what it does
+        # to the goal's odds beside a leveraged Nasdaq sleeve. The monthly pick
+        # runs through the same signal path as GTAA-5, skipping a few unpriced names.
         "name": "Quality Momentum 5",
         "risk": "Medium-high",
         "sleeve_pct": 15,
         "horizon": "Months per position; re-checked monthly",
-        "badges": ["Hedge for a leveraged sleeve", "Explore only: live stock rotation not built yet"],
+        "badges": ["Hedge for a leveraged sleeve", "Picks 5 individual US stocks monthly",
+                   "Trails the S&P on its own (13.8% vs 15.4%/yr, 10 years)"],
         "description": ("The 5 of 114 large US stocks with the best 12-month return per unit of volatility, "
                         "T-bills when the S&P is below its 200-day. On its own it trailed QQQ (14.3%/yr vs 20.7%); "
                         "moving 15% of a leveraged Nasdaq sleeve into it cost the book about 2.0 points a year "
