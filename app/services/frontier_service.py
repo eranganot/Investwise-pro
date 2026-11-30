@@ -2349,7 +2349,7 @@ def rules_changed_since(v: dict, fp_now: str | None) -> bool:
 STALE_TEXT = {
     "TOO_OLD": f"solved more than {MAX_AGE_H:g} hours ago",
     "RULES_CHANGED": "your protective rules changed since",
-    "SLEEVES_CHANGED": "your sleeve sizes changed since",
+    "SLEEVES_CHANGED": "your sleeves changed since",
     "SETTINGS_CHANGED": "your objective or goal settings changed since",
     "GOAL_CHANGED": "your goal changed since",
     "STALE_VIEWS": "the strategies are being re-measured",
@@ -2387,6 +2387,14 @@ def goal_stale_reason(plan, live: dict, v: dict, age: float | None,
     for s in v.get("sleeves") or []:
         if abs(live.get(s["id"], -1.0) - float(s["current_pct"])) > 0.01:
             return "SLEEVES_CHANGED"
+    # PR 170: a sleeve ADDED since the solve. The loop above only visits the
+    # verdict's own sleeves, so the 04:10 chance of [2x Gold] read "current" for
+    # [2x Gold, Lev. Nasdaq] all day (live 2026-11-30). A sleeve the solve could
+    # not model is in `excluded`, not `sleeves`: known, so not stale forever.
+    known = {s["id"] for s in v.get("sleeves") or []} | {
+        e.get("id") for e in v.get("excluded") or [] if isinstance(e, dict)}
+    if any(pct > 0.01 and sid not in known for sid, pct in live.items()):
+        return "SLEEVES_CHANGED"
     return None
 
 
