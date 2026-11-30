@@ -27,8 +27,11 @@ Sec "1  a fund_plan card buys what it claims"
 $fp = Api POST "/api/v1/plan/sleeves/fund?dry_run=true" 180
 if ($null -eq $fp) { Bad "the whole-plan funding dry run did not answer" }
 else {
+    # Only what is FUNDED is bought: a "skipped" sleeve carries the amount it
+    # needed, not an amount it buys. The first version summed every status and
+    # reported PASS on 80d6218 for a card claiming 3,890 whose action bought 1,414.
     $buy = 0.0
-    foreach ($s in @($fp.sleeves)) { $buy += [double]$s.amount_ils }
+    foreach ($s in @($fp.sleeves)) { if ("$($s.status)" -eq 'funded') { $buy += [double]$s.amount_ils } }
     Note ("dry run buys {0:N0}: {1}" -f $buy, ((@($fp.sleeves) | ForEach-Object { "$($_.strategy_id) $([math]::Round([double]$_.amount_ils)) ($($_.status))" }) -join '; '))
     if ($cards.Count -eq 0) { Skip "no fund_plan card on Today right now -- nothing to hold to its claim" }
     foreach ($c in $cards) {
