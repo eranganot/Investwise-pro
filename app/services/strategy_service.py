@@ -808,6 +808,29 @@ async def load_basket(session: AsyncSession, user: User, strategy_id: str,
 # --------------------------------------------------------------------------- #
 # mode="fund"
 # --------------------------------------------------------------------------- #
+def _sleeve_held(held: dict[str, float], strategy_id: str,
+                 all_targets: dict[str, dict[str, float]]) -> dict[str, float]:
+    """What a sleeve may count as ALREADY HELD: its pro-rata share of a ticker
+    other sleeves also target (D95's split, by target weight), the whole position
+    of a ticker only it targets.
+
+    PR 171: funding compared each sleeve's target with the WHOLE position. Live
+    2026-12-01: 2x Gold (35%) and Quality Momentum 5 (20%) both park in BIL; held
+    6,706 against 55% wanted, so Today's card said "add about 3,890 of BIL" --
+    and accepting it funded nothing: gold read 6,706 against its 35% (37 short)
+    and Quality Momentum 5 read the SAME 6,706 against its 20% ("already held").
+    """
+    mine = all_targets.get(strategy_id) or {}
+    out = dict(held)
+    for tk, w in mine.items():
+        t = tk.upper()
+        total = sum(float(v or 0.0) for tg in all_targets.values() for k, v in (tg or {}).items()
+                    if k.upper() == t)
+        if total > 0 and t in held:
+            out[t] = held[t] * float(w or 0.0) / total
+    return out
+
+
 def _legs_for(targets: dict[str, float], nav: float, held: dict[str, float],
               *, total: float | None = None) -> list[dict]:
     """What to buy, per ticker, to bring a sleeve up to its target.
@@ -921,8 +944,14 @@ async def _fund_sleeve(session: AsyncSession, user: User, strategy_id: str, s: d
     cap = effective_caps(plan)["concentration_cap"]
     cash_ils = await get_cash(session, user)
     held = _held_ils(rows, snap)
+    # PR 171: only this sleeve's share of a ticker another sleeve also targets.
+    _live_all = await _sv_sig.live_sleeve_targets(session, user)
+    _all_t = {r.strategy_id: (sleeve_targets(r.strategy_id, float(r.sleeve_pct or 0.0),
+                                             live=_sv_sig._live_for(_live_all, r.strategy_id)) or {})
+              for r in await _sv_sig.list_sleeves(session, user) if r.strategy_id != strategy_id}
+    _all_t[strategy_id] = targets
 
-    legs = _legs_for(targets, nav, held, total=total)
+    legs = _legs_for(targets, nav, _sleeve_held(held, strategy_id, _all_t), total=total)
     # PR 148: the 2x/3x legs fit under the leveraged ceiling, or are cut to it.
     from app.services import leveraged_ceiling as _lc
     legs, _clipped = _lc.clip_legs(legs, _lc.headroom_ils(nav, held), min_leg=min_trade_ils())
@@ -1119,6 +1148,11 @@ async def fund_plan(session: AsyncSession, user: User, *, dry_run: bool = True,
     running = 0.0
     from app.services import leveraged_ceiling as _lc
     _room = _lc.headroom_ils(nav, held)
+    # PR 171: every sleeve's targets up front, so a ticker two sleeves share is
+    # split between them (D95) instead of counted whole by each.
+    _all_t = {r.strategy_id: (sleeve_targets(r.strategy_id, float(r.sleeve_pct or 0.0),
+                                             live=sv._live_for(_live_caps, r.strategy_id)) or {})
+              for r in ordered}
     for row in ordered:
         sid = row.strategy_id
         pct = float(row.sleeve_pct or 0.0)
@@ -1140,7 +1174,8 @@ async def fund_plan(session: AsyncSession, user: User, *, dry_run: bool = True,
             out.append({**entry, "status": "not_a_sleeve", "amount_ils": 0.0,
                         "reason": "this strategy's basket is the core itself — nothing to fund"})
             continue
-        legs = _legs_for(targets, nav, held)
+        _mine = _sleeve_held(held, sid, _all_t)
+        legs = _legs_for(targets, nav, _mine)
         # PR 148: one 2x/3x headroom shared by every sleeve in this plan, spent down
         # as each sleeve's 2x/3x legs take it.
         legs, _clipped = _lc.clip_legs(legs, _room, min_leg=min_trade_ils())
@@ -1165,7 +1200,7 @@ async def fund_plan(session: AsyncSession, user: User, *, dry_run: bool = True,
             # short with per-leg gaps of ~33/53/46; the preview said "intended
             # 18.0%, would end at 17.4%" and, two lines down, "every sleeve fits".
             # Both true, and together they contradict.
-            gap_ils = round(sum(nav * w - held.get(tk.upper(), 0.0)
+            gap_ils = round(sum(nav * w - _mine.get(tk.upper(), 0.0)
                                 for tk, w in targets.items()), 2)
             if gap_ils >= min_trade_ils() / 10.0:
                 out.append({**entry, "status": "as_close_as_a_lot_allows",
