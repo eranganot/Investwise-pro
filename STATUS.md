@@ -1,6 +1,6 @@
 # InvestWise Pro — Status
 
-_Last updated: 2026-11-30 by Claude (PR 168: Quality Momentum 5 is a live sleeve; the market map names every fund; a sleeve keeps the flavor; C43-C44 opened). Last product PR: **168**. **Active plan:** [`docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md`](docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md) (start a new session there). Sleeve plan [`docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md`](docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md): **complete** (PR 131-136b); follow-ups in BACKLOG P14-P19, O6, V3, C15-C17. 2026-10-22 review: PR 139-148 plan in the review doc. Gate until GitHub Actions minutes reset on 2026-11-01: full suite on local SQLite and local Postgres (Python 3.12), ruff on app and tests, and the PR's smoke against a locally served build; then the same smoke on production after deploy._
+_Last updated: 2026-11-30 by Claude (PR 169: an unfunded sleeve keeps its cap; C45 opened. PR 168 before it). Last product PR: **169**. **Active plan:** [`docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md`](docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md) (start a new session there). Sleeve plan [`docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md`](docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md): **complete** (PR 131-136b); follow-ups in BACKLOG P14-P19, O6, V3, C15-C17. 2026-10-22 review: PR 139-148 plan in the review doc. Gate until GitHub Actions minutes reset on 2026-11-01: full suite on local SQLite and local Postgres (Python 3.12), ruff on app and tests, and the PR's smoke against a locally served build; then the same smoke on production after deploy._
 
 **What this file is:** the changelog. Newest first, one `## PR NN — …` entry per shipped PR, covering what changed, why,
 how it was verified (tests, smoke result with SHA, QA), and what is still broken on purpose. Add an entry every time you ship.
@@ -35,6 +35,37 @@ how it was verified (tests, smoke result with SHA, QA), and what is still broken
   - ~~Delete the untracked `candidate_search.py` draft~~ and ~~commit the v8 / v2.2 plans + Plan-tab design~~: done by
     Claude 2026-10-11 (PR #3).
   - Rotate the GitHub PAT and the Railway token.
+
+---
+
+## PR 169 -- the rules check no longer deletes the cap of a sleeve not yet funded
+
+**Seen live (2026-11-30, while setting up the owner's new book).** `POST /strategies/btm_trend_tqqq/apply?sleeve_pct=35`
+answered `sleeve_caps: QQQ 35.0 armed` (the sleeve is parked in QQQ; none held). About 15 minutes later the sleeve was
+funded (`load-basket`, sell JEPI/SCHD, buy QQQ 6,736.60). `/rules` then listed no QQQ `max_weight` at all -- not
+inactive, absent -- and re-applying answered `previous_level: None, action: armed`.
+
+**Root cause -- PROVEN (reproduced).** `purge_orphan_rules`, run by the 30-minute evaluator, DELETES every exit rule on a
+ticker the book does not hold, and `max_weight` counts as one. A sleeve arms its cap at Apply, before "Fund this sleeve"
+buys the ticker, so any evaluator run in that window deletes it. `tests/test_pr169_an_unfunded_sleeve_keeps_its_cap.py`
+fails on `3003725` with exactly that delete. Ruled out, each by reading every other `TradingRule` delete: `delete_rule`
+(the owner's Delete button -- not used), `advanced_rules` cap->band conversion (only on accepting that card, not
+offered), `buyback_hold._save` (buy-back rules only). The read path hid it the same way (`list_rules` drops orphan
+exits), so the Rules screen never showed the cap either. **Silent** because a cap has no card while it exists, so
+nothing announces its absence. **Blast radius:** every sleeve applied before it is funded, and every signal move to a
+ticker not yet bought (QQQ -> TQQQ), lost its ceiling until the next Apply; hand-set caps and stops were not affected.
+
+**Fix.** `_is_orphan_exit(rule, held, sleeve_wanted)`: a sleeve-owned `max_weight` on a ticker a sleeve targets now
+(`sleeve_service.all_sleeve_targets`, live signal applied) is not an orphan, in the purge and in the list. A
+sleeve-owned cap on a ticker no sleeve wants and nothing holds is still deleted, as is any real orphan (tests).
+Production was repaired by hand first: re-applying the sleeve at 35% re-armed QQQ 35.0 (2026-11-30 ~12:05).
+
+**Tests.** `test_pr169_an_unfunded_sleeve_keeps_its_cap.py` (3; 1 fails on HEAD). Gate: full suite on local Postgres 16 in four shards: 3,115 passed, 1 failed -- the same Python-3.13-only
+`test_the_two_cards_are_gone_from_the_source` as PR 168 (fails on HEAD too; CI runs 3.12). Ruff clean.
+**Smoke.** `scripts/smoke/smoke-pr169-unfunded-sleeve-keeps-its-cap.ps1` (read-only): SMOKE169.
+
+**Opened.** C45: the "arm protective rules" card offers a QQQ rebalance band at a fixed +-3, and the moment it is armed
+the band tuner offers +-5 ("QQQ drifts ~4.0 points in a normal month"). Two generators, two answers, two taps.
 
 ---
 

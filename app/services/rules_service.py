@@ -109,12 +109,35 @@ def _quote_watch(ticker: str) -> float | None:
         return None
 
 
-def _is_orphan_exit(rule, held: set[str]) -> bool:
-    """An EXIT rule on a ticker the book does not hold (D-b): the evaluator's to clear."""
+def _is_orphan_exit(rule, held: set[str], sleeve_wanted: set[str] | frozenset = frozenset()) -> bool:
+    """An EXIT rule on a ticker the book does not hold (D-b): the evaluator's to clear.
+
+    PR 169: not the cap a sleeve armed on a ticker a sleeve on the book targets
+    now. That cap is armed at Apply, BEFORE "Fund this sleeve" buys the ticker,
+    and again when a signal moves the sleeve to a ticker not yet bought; this
+    purge deleted it inside 30 minutes, silently (live 2026-11-30, QQQ 35%).
+    """
     from app.services.advanced_rules import BOOK
     tk = (rule.ticker or "").upper()
+    if (rule.rule_type == "max_weight" and getattr(rule, "strategy_id", None) == "sleeve"
+            and tk in sleeve_wanted):
+        return False
     return (tk not in held and tk not in (BOOK, "CASH")
             and rule.rule_type not in ENTRY_TYPES)
+
+
+async def sleeve_wanted_tickers(session: AsyncSession, user: User) -> set[str]:
+    """Every ticker a sleeve on the book targets now (live signal applied).
+
+    Empty when it cannot be read -- the purge then behaves exactly as before,
+    which is the conservative failure only for caps, never for a stop."""
+    try:
+        from app.services import sleeve_service as sv
+        return {str(tk).upper() for tk, w in (await sv.all_sleeve_targets(session, user)).items()
+                if float(w or 0.0) > 0}
+    except Exception:  # noqa: BLE001
+        logger.warning("sleeve targets unavailable; sleeve caps judged as plain caps", exc_info=True)
+        return set()
 
 
 _ONE_PER_TICKER = {"stop_loss", "take_profit", "trailing_stop", "max_weight", "buy_dip"}
@@ -378,9 +401,10 @@ async def purge_orphan_rules(session: AsyncSession, user: User,
     held = set(idx)
     rules = (await session.scalars(
         select(TradingRule).where(TradingRule.subject == user.email))).all()
+    wanted = await sleeve_wanted_tickers(session, user) if rules else set()
     # PR 109 (D-b): watch alerts on unheld tickers are kept. Measured on HEAD:
     # one GET of Today deleted AMZN buy_dip and GOOGL price_below.
-    gone = [r for r in rules if _is_orphan_exit(r, held)]
+    gone = [r for r in rules if _is_orphan_exit(r, held, wanted)]
     if not gone:
         return []
     removed = [{"id": str(r.id), "ticker": r.ticker, "rule_type": r.rule_type,
@@ -1527,7 +1551,8 @@ async def list_rules(session: AsyncSession, user: User) -> list[dict]:
     # the evaluator (30 min); watch alerts (D-b) are listed with their last
     # quoted price. Guarded as before: with an empty index nothing is hidden.
     if rules and idx:
-        rules = [r for r in rules if not _is_orphan_exit(r, set(idx))]
+        _wanted = await sleeve_wanted_tickers(session, user)
+        rules = [r for r in rules if not _is_orphan_exit(r, set(idx), _wanted)]
     from app.services import advanced_rules as _adv
     if rules:
         await _adv.augment(session, user, idx, _lnav, rules)
