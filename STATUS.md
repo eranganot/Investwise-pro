@@ -63,7 +63,9 @@ cap, or with core funds or T-bills -- i.e. every book on the current plan design
 **Tests.** `test_pr172_the_health_score_follows_the_owners_rules.py` (3; all fail on HEAD with the live strings).
 Gate: full suite on local Postgres 16 in four shards: 3,124 passed, 1 failed -- the Python-3.13-only
 `test_the_two_cards_are_gone_from_the_source` (fails on HEAD too; CI runs 3.12). Ruff clean.
-**Smoke.** `scripts/smoke/smoke-pr172-health-follows-owner-rules.ps1` (read-only): SMOKE172.
+**Smoke.** `scripts/smoke/smoke-pr172-health-follows-owner-rules.ps1` (read-only), production `6ec17d8`, 2026-12-01: **PASS 8 / FAIL 0 / SKIP 0** --
+concentration 100 "BIL 57.0% vs its planned weight 59%"; rules 100 "1 of 1 holding that take a stop have one";
+on_plan 100 (was 69).
 
 ---
 
