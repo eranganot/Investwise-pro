@@ -1,6 +1,6 @@
 # InvestWise Pro — Status
 
-_Last updated: 2026-12-01 by Claude (PR 171: two sleeves sharing a ticker are funded to their summed target. PRs 168-170 before it). Last product PR: **171**. **Active plan:** [`docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md`](docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md) (start a new session there). Sleeve plan [`docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md`](docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md): **complete** (PR 131-136b); follow-ups in BACKLOG P14-P19, O6, V3, C15-C17. 2026-10-22 review: PR 139-148 plan in the review doc. Gate until GitHub Actions minutes reset on 2026-11-01: full suite on local SQLite and local Postgres (Python 3.12), ruff on app and tests, and the PR's smoke against a locally served build; then the same smoke on production after deploy._
+_Last updated: 2026-12-01 by Claude (PR 172: On plan follows the owner's own concentration and exit rules. PRs 168-171 before it). Last product PR: **172**. **Active plan:** [`docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md`](docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md) (start a new session there). Sleeve plan [`docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md`](docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md): **complete** (PR 131-136b); follow-ups in BACKLOG P14-P19, O6, V3, C15-C17. 2026-10-22 review: PR 139-148 plan in the review doc. Gate until GitHub Actions minutes reset on 2026-11-01: full suite on local SQLite and local Postgres (Python 3.12), ruff on app and tests, and the PR's smoke against a locally served build; then the same smoke on production after deploy._
 
 **What this file is:** the changelog. Newest first, one `## PR NN — …` entry per shipped PR, covering what changed, why,
 how it was verified (tests, smoke result with SHA, QA), and what is still broken on purpose. Add an entry every time you ship.
@@ -35,6 +35,35 @@ how it was verified (tests, smoke result with SHA, QA), and what is still broken
   - ~~Delete the untracked `candidate_search.py` draft~~ and ~~commit the v8 / v2.2 plans + Plan-tab design~~: done by
     Claude 2026-10-11 (PR #3).
   - Rotate the GitHub PAT and the Railway token.
+
+---
+
+## PR 172 -- "On plan" follows the owner's own concentration and exit rules
+
+**Owner, 2026-12-01 11:42:** "why the 'on plan' is only 69 and not higher?" -- right after the book was brought to plan
+(2x Gold 35 / Quality Momentum 5 24 / Semis 10 / core 31).
+
+**Root causes -- PROVEN (live `/health-check`, then reproduced).** Two of the five parts scored the book down for
+following decisions the owner made:
+- *Concentration 0*, "BIL 57.0% vs your 35% limit". The plan asks for BIL at 59% (two sleeves parked in T-bills).
+  D150 ("plan wins", PR 167) lets a planned name be held up to its planned weight; the trim card and funding apply it
+  via `planned_weight`, `plan_health` compared the top holding with the bare `concentration_cap`.
+- *Rules 20*, "1 of 5 holdings have a stop". D132 gives an exit only to a sleeve or 2x/3x holding; D141 gives none to
+  a T-bill fund. `plan_health` divided by every held ticker. The one holding due a stop (SMH) had its 27.4% trailing
+  stop.
+Ruled out: a stale score (the detail strings were computed live); the mix and sleeve parts (100); the protection
+manager's roles (`role_of` already encodes D132/D141 -- the score simply did not ask it). Silent because both details
+were literally true sentences about the wrong rule. Blast radius: every book with a planned name above the plan-wide
+cap, or with core funds or T-bills -- i.e. every book on the current plan design; the score fed the headline "At risk".
+
+**Fix.** `plan_health`: concentration judges each name against max(plan-wide cap, its planned weight)
+(`recommendations.plan_ticker_targets`), and says which limit it used; rules counts only holdings whose
+`protection_manager.role_of` is "sleeve". A sleeve holding without its stop still scores 0 for that holding (test).
+
+**Tests.** `test_pr172_the_health_score_follows_the_owners_rules.py` (3; all fail on HEAD with the live strings).
+Gate: full suite on local Postgres 16 in four shards: 3,124 passed, 1 failed -- the Python-3.13-only
+`test_the_two_cards_are_gone_from_the_source` (fails on HEAD too; CI runs 3.12). Ruff clean.
+**Smoke.** `scripts/smoke/smoke-pr172-health-follows-owner-rules.ps1` (read-only): SMOKE172.
 
 ---
 
