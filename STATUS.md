@@ -74,7 +74,12 @@ like the live book, own-baseline arrows, the rules fingerprint, the nightly thre
 `_judge`'s verdict; the default-step test reads 1.0. Gate: full suite on local Postgres 16 in four shards: 3,131
 passed, 1 failed -- the Python-3.13-only `test_the_two_cards_are_gone_from_the_source` (fails on HEAD too; CI runs
 3.12). Ruff 0.15.22 clean.
-**Smoke.** `scripts/smoke/smoke-pr173-optimizer-ranks-by-goal-chance.ps1` (read-only): SMOKE_RESULT_PENDING
+**Smoke.** `scripts/smoke/smoke-pr173-optimizer-ranks-by-goal-chance.ps1` (read-only), production `f934ab5`, 2026-12-02, after one
+on-demand optimiser run on the new code (07:08 UTC): **PASS 9 / FAIL 0 / SKIP 0**. The first pass read FAIL 1 -- a
+smoke bug, not the app: the no-option card has no ranked list and `@($null).Count` is 1 in PowerShell; fixed in the
+follow-up. The run: no step and no option (the held book is the best measured, goal chance 9.2%, 8 changes measured);
+the card says none raises the goal chance enough and gives the all-core number. `optimizer_min_step_pts` read 1.0
+(the owner has no stored override). Follow-up also fixes "1 points" in the card text.
 
 ---
 

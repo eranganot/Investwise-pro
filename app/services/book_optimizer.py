@@ -539,7 +539,8 @@ def _rule_words(rv: dict) -> str:
     """PR 173 (D152): what an option must do, in words."""
     step = float(rv.get("min_step_pts") or MIN_STEP_PTS)
     guard = float(rv.get("goal_drop_guard_pts") or GOAL_DROP_GUARD_PTS)
-    return (f"{step:g} points or more -- or, leaving it within {guard:g} point{'s' if guard != 1 else ''} of today's, "
+    return (f"{step:g} point{'s' if step != 1 else ''} or more -- or, leaving it within {guard:g} "
+            f"point{'s' if guard != 1 else ''} of today's, "
             f"adds {float(rv.get('amount_step_pct', 2.0)):g}% or more at the bar")
 
 

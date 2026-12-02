@@ -118,7 +118,7 @@ async def test_each_option_is_drawn_from_its_own_baseline_and_shows_the_goal_cha
     d = card["apply"]["ranked"][0]["detail"]
     assert d.startswith("goal chance 2.9% -> 4.4%; ")
     assert "₪27,502 -> ₪28,202 at the bar" in d, "not from the final solve's ₪28,452"
-    assert "raises your goal chance by 1 points or more" in card["why"]
+    assert "raises your goal chance by 1 point or more" in card["why"]
 
 
 async def test_a_result_measured_on_rules_no_longer_armed_is_not_shown(own_session):

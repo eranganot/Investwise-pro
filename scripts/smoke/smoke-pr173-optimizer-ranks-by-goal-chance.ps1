@@ -55,7 +55,7 @@ $card = $all | Where-Object { $_ -and $_.meta.optimizer -and $_.meta.review } | 
 if ($null -eq $card) { Skip "no review card on Today (hidden, muted, or nothing to say)" }
 else {
     Note $card.title
-    $ranked = @($card.apply.ranked)
+    $ranked = @($card.apply.ranked | Where-Object { $_ })   # @($null).Count is 1
     if ($ranked.Count -eq 0) { Ok "the no-option card (nothing raises the goal chance enough)" }
     elseif (@($ranked | Where-Object { "$($_.detail)" -notmatch '^goal chance ' }).Count -eq 0) { Ok "each option states its goal chance" }
     else { Bad "an option does not state its goal chance" }
