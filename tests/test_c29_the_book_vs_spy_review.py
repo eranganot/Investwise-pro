@@ -33,8 +33,12 @@ def _row(amount, roi, halve=0.8, p=0.3):
 
 
 def _single(kind, sleeve, book, amount, roi, *, halve=0.8, material=True, ok=True):
-    return {"kind": kind, "sleeve": sleeve, "book": book, "basis": "amount", "gain": amount - 25025.0,
-            "material": material, "within_halving": ok, "before": _row(25025.0, 4.2), "after": _row(amount, roi, halve)}
+    # PR 173: a single carries `_judge`'s verdict against its own baseline.
+    j = bo._judge(_row(25025.0, 4.2), _row(amount, roi, halve), bo.MIN_STEP_PTS)
+    return {"kind": kind, "sleeve": sleeve, "book": book, "basis": j["basis"], "gain": j["amount_ils"],
+            "goal_pts": j["goal_pts"], "tier": j["tier"], "key": list(j["key"]),
+            "material": material and j["material"], "within_halving": ok, "before": _row(25025.0, 4.2),
+            "after": _row(amount, roi, halve)}
 
 
 # --------------------------------------------------------------------------- #

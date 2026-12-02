@@ -105,7 +105,7 @@ async def test_the_minimum_step_is_a_setting(own_session, monkeypatch):
     from app.services import frontier_service as fs
     from app.services import thresholds
     from app.services.feed_service import ensure_superadmin
-    assert thresholds.defaults()["optimizer_min_step_pts"] == 0.5
+    assert thresholds.defaults()["optimizer_min_step_pts"] == 1.0  # PR 173: was 0.5, under the window noise
     monkeypatch.setattr(fs, "score_books", _fake_scores({"div_dbmf": 1.0}))
     await _book(own_session, {VOL: 40.0})
     tok = thresholds._OVERRIDES.set({"optimizer_min_step_pts": 2.0})

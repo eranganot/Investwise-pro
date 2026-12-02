@@ -117,7 +117,7 @@
   (the agent key keeps writing). The daily smoke's cloud environment holds it as `IW_SMOKE_KEY`; never the agent key,
   which can accept cards and change rules, and never in a task's text. *Why:* owner, 2026-10-24 (D-1: a daily smoke at
   08:30, message on FAIL only); a key that runs unattended every day should not be able to trade. → D-1
-- **D130 · 2026-10-24 · The optimiser ranks by the amount at the bar and holds the book against SPY on one card.**
+- **D130 · 2026-10-24 · The optimiser ranks by the amount at the bar and holds the book against SPY on one card.** *(Ranking superseded by D152, 2026-12-02; the card stays.)*
   Each step of the book optimiser ranks candidates by the amount reached at the goal's confidence bar with the rules as
   armed (a change counts at +2% of today's amount, A2r's bar), not by goal odds; it also measures the all-core book (no
   sleeves). Today shows one card, "Your book vs the S&P 500: X%/yr vs Y%/yr at your bar", listing every single change
@@ -224,6 +224,16 @@
   must fail on HEAD. Validate the instrument before believing the number.
 - **D36 · 2026-10-07 (PR 104c.1) · `conftest.py` fails the run on any unregistered skip; caches have TTL settings tests can zero.**
 - **D37 · 2026-10-05 (PR 94) · CI cancels duplicate runs for the same SHA.**
+- **D152 · 2026-12-02 (PR 173) · The book optimiser ranks by goal chance again; the amount at the bar only breaks a
+  tie. Supersedes D130's ranking (the one "Your book vs the S&P 500" card stays).** D130 ranked by the amount at the 65%
+  bar because every book then read 0.1-1.2% goal chance. With the sleeves the chance now separates books (0% to over 10%),
+  and the amount ranking accepted a step taking it 2.9% -> 0.0% for ~1,014 at the bar (run 2026-12-02 05:11). Now
+  (`book_optimizer._judge`): a change counts when it raises the goal chance by `optimizer_min_step_pts` (default 1.0, was
+  0.5 -- the same pair of books moved 0.3-0.8 points between windows, measured live) and is ranked by those points; with
+  the chance flat, by 2% or more at the bar; a change that costs 1 point of goal chance or more is never offered. Every
+  option is compared with the held book from its own solve, and the card states its goal chance. A result measured on
+  rules no longer armed is not shown, and the nightly pass applies the owner's thresholds. *Why:* owner, 2026-12-02,
+  "ok, fix it", after the card proposed undoing the book he set the night before. -> PR 173
 - **D151 · 2026-11-30 (PR 168) · Quality Momentum 5 is a live sleeve; a stock ranking skips a few unpriced names; the
   market map names every fund.** Owner reversed D133 for this one ranking ("build it live"): alone it trails SPY (13.8 vs
   15.4%/yr over 10 years), but beside a leveraged Nasdaq sleeve it raises the goal's odds (Trend-Filtered Leveraged Nasdaq

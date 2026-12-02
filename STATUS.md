@@ -1,6 +1,6 @@
 # InvestWise Pro — Status
 
-_Last updated: 2026-12-01 by Claude (PR 172: On plan follows the owner's own concentration and exit rules. PRs 168-171 before it). Last product PR: **172**. **Active plan:** [`docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md`](docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md) (start a new session there). Sleeve plan [`docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md`](docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md): **complete** (PR 131-136b); follow-ups in BACKLOG P14-P19, O6, V3, C15-C17. 2026-10-22 review: PR 139-148 plan in the review doc. Gate until GitHub Actions minutes reset on 2026-11-01: full suite on local SQLite and local Postgres (Python 3.12), ruff on app and tests, and the PR's smoke against a locally served build; then the same smoke on production after deploy._
+_Last updated: 2026-12-02 by Claude (PR 173: the book optimiser ranks by goal chance again, D152. PRs 168-172 before it). Last product PR: **173**. **Active plan:** [`docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md`](docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md) (start a new session there). Sleeve plan [`docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md`](docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md): **complete** (PR 131-136b); follow-ups in BACKLOG P14-P19, O6, V3, C15-C17. 2026-10-22 review: PR 139-148 plan in the review doc. Gate until GitHub Actions minutes reset on 2026-11-01: full suite on local SQLite and local Postgres (Python 3.12), ruff on app and tests, and the PR's smoke against a locally served build; then the same smoke on production after deploy._
 
 **What this file is:** the changelog. Newest first, one `## PR NN — …` entry per shipped PR, covering what changed, why,
 how it was verified (tests, smoke result with SHA, QA), and what is still broken on purpose. Add an entry every time you ship.
@@ -35,6 +35,46 @@ how it was verified (tests, smoke result with SHA, QA), and what is still broken
   - ~~Delete the untracked `candidate_search.py` draft~~ and ~~commit the v8 / v2.2 plans + Plan-tab design~~: done by
     Claude 2026-10-11 (PR #3).
   - Rotate the GitHub PAT and the Railway token.
+
+---
+
+## PR 173 -- The book optimiser ranks by goal chance again (D152)
+
+**Owner, 2026-12-02 07:30:** a new "Your book vs the S&P 500" card proposed going back to a leveraged-Nasdaq book the
+morning after he set 2x Gold 35 / Quality Momentum 5 24 / Semis 10. "Should I? Investigate why it happened." Then, on
+the proposed fix: "ok, fix it".
+
+**Root cause -- PROVEN (stored run 2026-12-02 05:11 read live; `/plan/optimizer/compare` re-measured in four windows).**
+1. *The ranking.* D130 (C29) ranks every change by the amount at the 65% bar, because in October every book read
+   0.1-1.2% goal chance. Step 1 of the 05:11 run removed the Semis sleeve: goal chance 2.9% -> **0.0%**, +1,014 at the
+   bar (+3.7%, over the 2% bar), so it was kept; step 2 added TQQQ 20%. The goal chance never entered the choice.
+2. *The arrows (C43).* The card drew every option from the final solve's baseline (28,452) while each option was
+   measured against its own (27,502): the "set" option read +1,849.
+3. *Stale rules.* The 05:11 run measured the book with the SMH trailing stop armed (goal chance 3.0%, 11.3% without
+   rules). The owner paused that stop at 05:46 ("Paused by you", rule events); the same book then measured 10.5%
+   (compare, 08:40), and Today kept showing the 05:11 numbers. The card checked only that the sleeves were unchanged.
+4. *Thresholds.* The nightly pass never called `thresholds.use(plan)`; it ran on the defaults, not the owner's settings.
+Ruled out: window noise as the cause of the flip -- the same pair (held vs proposed) scored in four windows moved
+only 0.3 points of goal chance and ~160 at the bar (2.2-2.7%), so the proposal is consistently ~6.3 points worse;
+the 2% amount bar -- above the paired noise once both books come from one solve (kept). Silent because every number on
+the card was a true measurement of something; nothing compared the step's goal chance before accepting it.
+Blast radius: every optimiser run since D130 (2026-10-24) once the sleeves made goal chances differ; the review card
+on Today for this user.
+
+**Fix.** `book_optimizer._judge`: a change counts when it raises the goal chance by `optimizer_min_step_pts`
+(default 1.0, was 0.5 -- under the 0.3-0.8 point paired noise) and ranks by those points; with the chance flat (under
+the step up, under 1 point down) the amount at the bar breaks the tie at 2%; a change costing 1 point or more is
+never a step or an option. The resize check compares baselines from the same solve. Each option carries its own
+`before`; the card's detail starts with "goal chance X% -> Y%". The stored result carries `rules_fp` (the armed
+rules); a card measured on other rules is not shown. `refresh_all` applies each owner's thresholds. Not done (the
+owner's optional item): remembering recent owner choices -- with goal chance first, the flip-flop no longer happens.
+
+**Tests.** `test_pr173_the_optimizer_ranks_by_goal_chance.py` (7; the live step, the ranking tiers, a search shaped
+like the live book, own-baseline arrows, the rules fingerprint, the nightly thresholds). C29 test fixtures now carry
+`_judge`'s verdict; the default-step test reads 1.0. Gate: full suite on local Postgres 16 in four shards: 3,131
+passed, 1 failed -- the Python-3.13-only `test_the_two_cards_are_gone_from_the_source` (fails on HEAD too; CI runs
+3.12). Ruff 0.15.22 clean.
+**Smoke.** `scripts/smoke/smoke-pr173-optimizer-ranks-by-goal-chance.ps1` (read-only): SMOKE_RESULT_PENDING
 
 ---
 
