@@ -74,7 +74,7 @@ own target as "money no other sleeve may touch"; that excess now funds, so the b
 short) and two turn the 2x/3x ceiling off (it lowers SOXL's plan weight, making it sellable). Gate: full suite on
 local Postgres 16 in four shards: 3,135 passed, 1 failed -- the Python-3.13-only
 `test_the_two_cards_are_gone_from_the_source` (fails on HEAD too; CI runs 3.12). Ruff 0.15.22 clean.
-**Smoke.** `scripts/smoke/smoke-pr174-unbought-sleeve-funding.ps1` (read-only + one dry run): SMOKE174_PENDING
+**Smoke.** `scripts/smoke/smoke-pr174-unbought-sleeve-funding.ps1` (read-only + one dry run): **not yet run** -- deployed `fd66194` (/health, 2026-12-03 10:5x UTC) and CI green, but the link to the owner's machine (where the agent key lives) dropped before the run. Owner to run it with `-Sha fd66194`; record the result here.
 
 ---
 
