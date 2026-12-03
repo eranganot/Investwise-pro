@@ -598,13 +598,20 @@ def plan_funding(rows, snap, plan, objective: str | None, cap: float,
         class_budget = {c: max(0.0, w - target.get(c, 0.0)) * nav for c, w in class_mix.items()}
         # Is anything at all overweight? If not, every candidate falls back to
         # "sell what you have"; if so, only the overweight may be sold.
-        book_has_budget = (sum(class_budget.values())
-                           + sum(max(0.0, p["weight"] - cap) * nav
-                                 for p in _position_rows(rows, snap))) >= min_trade_ils()
-
         _cands = rank_trim_candidates(rows, snap, objective, cap, exclude,
                                       book_target=book_target, prefer=prefer,
                                       name_caps=name_caps, name_targets=name_targets)
+        # PR 174: a name over the plan's own weight for it IS budget -- the plan says you
+        # have too much of it -- even when its class is not over. Without this the
+        # "nothing is over" fallback sold whole positions by tax alone: 2026-12-03 the
+        # sleeve funding planned all of HYG (under its plan weight) while JEPI, SCHD and
+        # SMH sat 4.9, 3.6 and 3.3 points over theirs.
+        book_has_budget = (sum(class_budget.values())
+                           + sum(max(0.0, p["weight"] - cap) * nav
+                                 for p in _position_rows(rows, snap))
+                           + sum(max(0.0, float(c.get("plan_over") or 0.0) * nav
+                                     - float((reserved or {}).get(c["ticker"], 0.0)) * float(c.get("price_ils") or 0.0))
+                                 for c in _cands)) >= min_trade_ils()
         if swap_first and buying_class:
             # sorted() is stable: inside each group the fit-and-tax order stands.
             _cands = sorted(_cands, key=lambda c: 0 if (c.get("preferred")
@@ -618,7 +625,7 @@ def plan_funding(rows, snap, plan, objective: str | None, cap: float,
             cls = cand.get("asset_class")
             name_allow = max(0.0, cand["weight"]
                              - effective_name_cap(cap, cand["ticker"], name_caps)) * nav
-            allow = max(name_allow, class_budget.get(cls, 0.0))
+            allow = max(name_allow, class_budget.get(cls, 0.0), float(cand.get("plan_over") or 0.0) * nav)
             # A preferred candidate is eligible on its own terms for the same
             # reason `buying_class` is: a step-back swap converts one Equities
             # position into another, so the class weight does not move and the

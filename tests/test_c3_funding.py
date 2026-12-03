@@ -54,9 +54,13 @@ def _seed_mostly_in_a_sleeve(c, cash=0.0):
     The money that really is out of reach is money held in ANOTHER sleeve: no
     sleeve is a funding source for any other. So: 90% of the book in SOXL, held
     by a 60% SOXL sleeve, and 10% in V. Each test applies the SOXL sleeve first.
+
+    PR 174: SOXL's 30 points ABOVE its own 60% are not the sleeve's money and may now
+    pay for another sleeve. At a 10x gain on both holdings the tax takes about a quarter
+    of every sale, so the book still cannot reach a 35% Factor Stack (~31 points).
     """
     c.post("/api/v1/intake/portfolio", json={"entity_name": "Personal", "positions": [
-        _pos("SOXL", qty=270.0), _pos("V", qty=30.0)]})
+        _pos("SOXL", qty=270.0, basis=10.0), _pos("V", qty=30.0, basis=10.0)]})
     if cash:
         c.post("/api/v1/portfolio/cash", json={"amount_ils": cash})
     assert _apply(c, SOXL, 60).get("ok")
@@ -143,6 +147,9 @@ def test_a_sleeve_that_does_not_fit_is_skipped_whole_never_part_funded():
     thing the single-sleeve path already abstains over."""
     with TestClient(m.app) as c:
         _seed_mostly_in_a_sleeve(c, cash=0)
+        # PR 174: with the 44% 2x/3x ceiling on, SOXL's plan weight is 44% and the 46
+        # points above it are over plan -- sellable, so the sleeve would fit.
+        assert c.put("/api/v1/plan", json={"thresholds": {"leveraged_ceiling_pct": 0}}).status_code == 200
         _apply(c, FACTOR, 35)        # beyond what this book can REACH (V is ~10%)
         res = _fund(c)
         row = _by_id(res)[FACTOR]
@@ -185,6 +192,9 @@ def test_a_sleeve_already_at_its_target_is_nothing_to_do_not_a_purchase():
 def test_a_partial_fund_states_the_gap_between_intended_and_resulting():
     with TestClient(m.app) as c:
         _seed_mostly_in_a_sleeve(c, cash=0)
+        # PR 174: with the 44% 2x/3x ceiling on, SOXL's plan weight is 44% and the 46
+        # points above it are over plan -- sellable, so the sleeve would fit.
+        assert c.put("/api/v1/plan", json={"thresholds": {"leveraged_ceiling_pct": 0}}).status_code == 200
         _apply(c, FACTOR, 35)
         _apply(c, TREND, 5)
         res = _fund(c)

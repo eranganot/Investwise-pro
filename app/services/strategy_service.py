@@ -1002,10 +1002,11 @@ async def _fund_sleeve(session: AsyncSession, user: User, strategy_id: str, s: d
               if tk not in exclude
               and any(_cat.steps_back_to(tk, want) for want in targets)}
     book_tgt = await _book_target_mix(session, user, objective)
+    _ntg, _nfl, exclude = await _funding_name_plan(session, user, objective, snap, exclude)
     fund = plan_funding(rows, snap, plan, objective, cap, amount,
                         cash_ils=cash_ils, exclude=exclude,
                         buying_class=buying_class, prefer=prefer, book_target=book_tgt,
-                        swap_first=True)
+                        swap_first=True, name_targets=_ntg, name_floors=_nfl)
 
     # Abstain rather than half-execute: a partially funded sleeve is a position
     # nobody chose, at a size nobody chose. Judged in points of NAV, not shekels
@@ -1062,6 +1063,34 @@ async def _fund_sleeve(session: AsyncSession, user: User, strategy_id: str, s: d
     executed = await _execute_funded_sleeve(session, user, legs, fund)
     return {**preview, "dry_run": False, **executed}
 
+
+
+async def _funding_name_plan(session, user, objective, snap,
+                             exclude: set[str]) -> tuple[dict | None, dict | None, set[str]]:
+    """PR 174: the plan's own weight for every name, for a sleeve purchase's funding.
+
+    Returns (name_targets, name_floors, exclude). Names over their plan weight sell first
+    and only down to it (`plan_funding`, PR 164's machinery, until now passed by the band
+    card alone); a sleeve ticker held ABOVE its own target may give up the excess -- that
+    excess is not the sleeve's money (a name over the plan's summed weight is one no sleeve
+    is buying) -- while the rest of every sleeve stays off-limits.
+    Live 2026-12-03: funding Quality Momentum 5 planned to sell all of HYG (under its plan
+    weight) while JEPI, SCHD and SMH were 4.9, 3.6 and 3.3 points over theirs.
+    (None, None, exclude) when the plan's weights cannot be read: the old behaviour."""
+    try:
+        from app.services.recommendations import plan_ticker_targets
+        tgt = {str(k).upper(): float(v) for k, v in
+               (await plan_ticker_targets(session, user, objective)).items()}
+    except Exception:  # noqa: BLE001 - funding must not fail on a plan read
+        return None, None, exclude
+    if not tgt:
+        return None, None, exclude
+    nav = float(snap.get("nav") or 0.0)
+    w = {str(k).upper(): float(v) for k, v in (snap.get("exposure_ticker") or {}).items()}
+    over = {tk for tk in exclude
+            if tk.upper() in tgt
+            and (w.get(tk.upper(), 0.0) - tgt[tk.upper()]) * nav >= min_trade_ils()}
+    return tgt, dict(tgt), {tk for tk in exclude if tk not in over}
 
 # --------------------------------------------------------------------------- #
 # Whole-plan funding (C3)
@@ -1132,12 +1161,13 @@ async def fund_plan(session: AsyncSession, user: User, *, dry_run: bool = True,
     _sleeve_class = _buying_class([{"ticker": tk} for tk in _all_targets])
 
     book_tgt = await _book_target_mix(session, user, objective)
+    _ntg, _nfl, exclude = await _funding_name_plan(session, user, objective, snap, exclude)
 
     def _fits(total_ils: float) -> dict:
         return plan_funding(rows, snap, plan, objective, cap, total_ils,
                             cash_ils=cash_ils, exclude=exclude,
                             buying_class=_sleeve_class, book_target=book_tgt,
-                            swap_first=True)
+                            swap_first=True, name_targets=_ntg, name_floors=_nfl)
 
     # Largest first. Ties broken by strategy id so the order is deterministic --
     # a funding plan that changes between two identical previews is untrustworthy

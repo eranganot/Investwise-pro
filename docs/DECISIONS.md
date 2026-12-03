@@ -224,6 +224,16 @@
   must fail on HEAD. Validate the instrument before believing the number.
 - **D36 · 2026-10-07 (PR 104c.1) · `conftest.py` fails the run on any unregistered skip; caches have TTL settings tests can zero.**
 - **D37 · 2026-10-05 (PR 94) · CI cancels duplicate runs for the same SHA.**
+- **D153 · 2026-12-03 (PR 174) · An unbought sleeve is bought with its own stocks, and funding sells what is over
+  the plan's weight for a name first.** (1) For the class rebalance only (its card and its Accept), every sleeve ticker
+  held below its target by a trade's worth has that gap moved from its class into Cash: the money waits for the sleeve's
+  own buys (Plan -> Fund sleeves) and is never spent on core funds (`book_target.park_unfunded_sleeves`). `/mix`, funding
+  and the Plan tab keep the plan's target. (2) Sleeve funding (`_fund_sleeve`, `fund_plan`) passes the plan's weight for
+  every name (`plan_ticker_targets`) to `plan_funding`: a name over it sells first, only down to it, and a name under it
+  is not sold; a sleeve ticker above its own target may give up the excess (not the sleeve's money). `plan_funding` counts
+  a name's excess over plan as budget even when its class is not over. *Why:* owner, 2026-12-03 ("yes! do it now"),
+  after QM5's picks arrived unbought and the app bought JEPI/SCHD/SMH, offered "Buy Equities ~2,300 e.g. VTI", fired
+  three sell bands on those same names, and planned to fund the sleeve by selling all of HYG (under plan). -> PR 174
 - **D152 · 2026-12-02 (PR 173) · The book optimiser ranks by goal chance again; the amount at the bar only breaks a
   tie. Supersedes D130's ranking (the one "Your book vs the S&P 500" card stays).** D130 ranked by the amount at the 65%
   bar because every book then read 0.1-1.2% goal chance. With the sleeves the chance now separates books (0% to over 10%),

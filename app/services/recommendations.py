@@ -1725,7 +1725,17 @@ async def build_recommendations(session: AsyncSession, user: User,
     # 3) Rebalance toward the BOOK's target mix -- sleeves plus core, not the
     #    core's mix measured against a book that is 64% something else.
     mix, _ = current_mix(rows)
+    # PR 174: a sleeve's unbought share waits for that sleeve's own buys, not core funds.
+    from app.services.book_target import park_unfunded_sleeves
+    from app.services.funding_service import min_trade_ils as _min_trade_ils
+    _btgt_plan = btgt
+    btgt = park_unfunded_sleeves(btgt, {str(k).upper(): float(v) for k, v in
+                                        (snap.get("exposure_ticker") or {}).items()},
+                                 nav, _min_trade_ils())
     target = btgt["target"]
+    _unfunded_line = (f" {btgt['unfunded_pct']:.0%} of the book is sleeve stock you have not bought yet "
+                      f"({', '.join(btgt['unfunded_sleeves'])}); that share is left for Plan -> Fund "
+                      f"sleeves, not bought here." if btgt.get("unfunded_pct") else "")
     report = AllocationEngine().compute(target_allocation=target, current_allocation=mix, nav=nav)
     # PR 73: Accept on ANY of these cards rebalances the whole book with real
     # trades, sized by `_rebalance_plan` -- the function Accept runs. The card
@@ -1786,7 +1796,7 @@ async def build_recommendations(session: AsyncSession, user: User,
                      "impact": f"Moves ~{_ils(a.net_trade_value_currency)} (net of tax & costs) to realign your "
                                f"mix with your plan."
                                + (f" Your sleeves hold {sleeve_share:.0%} of the book in {a.asset_class} and are "
-                                  f"not touched by this." if sleeve_share else ""),
+                                  f"not touched by this." if sleeve_share else "") + _unfunded_line,
                      "how": [f"{a.action_type.title()} {a.asset_class} by ~{_ils(a.estimated_trade_value_currency)}"
                              + (f" — e.g. {CLASS_ETF[a.asset_class]}" if a.asset_class in CLASS_ETF else ""),
                              f"After tax & costs that's about {_ils(a.net_trade_value_currency)} moved",
@@ -1823,6 +1833,11 @@ async def build_recommendations(session: AsyncSession, user: User,
                 f("Gross trade", "trade = |drift| x NAV", result=f"₪{a.estimated_trade_value_currency:,.0f}"),
                 f("Net of frictions", "net = gross - tax_drag - cost - slippage",
                   result=f"₪{a.net_trade_value_currency:,.0f}")])
+
+    # PR 174: the parked target was for the class rebalance only; every card below reads
+    # the plan's target.
+    btgt = _btgt_plan
+    target = btgt["target"]
 
     # 3a) THE CORE'S OWN BASKET, LEG BY LEG.
     #
@@ -6147,8 +6162,14 @@ async def _rebalance_to(session, user, rows, objective: str) -> dict:
     from app.services.fx import book_nav_ils
     from app.services.intake_service import buy_into_book
 
-    target = (await _book_target(session, user, objective))["target"]
     total_before = book_nav_ils(rows)
+    # PR 174: the same parked target the card quoted -- a sleeve's unbought share is not
+    # bought with core funds here either.
+    from app.services.book_target import park_unfunded_sleeves
+    from app.services.buyback_hold import weights_of
+    from app.services.funding_service import min_trade_ils as _min_trade_ils
+    target = park_unfunded_sleeves(await _book_target(session, user, objective),
+                                   weights_of(rows, total_before), total_before, _min_trade_ils())["target"]
     plan = _rebalance_plan(rows, target)
     from app.services import buyback_hold as _bh   # PR 139: before the first sale
     await _bh.assert_buyable(session, user, [b["ticker"] for b in plan["buys"] if b["shares"] > 0])
