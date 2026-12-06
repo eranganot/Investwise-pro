@@ -224,6 +224,16 @@
   must fail on HEAD. Validate the instrument before believing the number.
 - **D36 · 2026-10-07 (PR 104c.1) · `conftest.py` fails the run on any unregistered skip; caches have TTL settings tests can zero.**
 - **D37 · 2026-10-05 (PR 94) · CI cancels duplicate runs for the same SHA.**
+- **D158 · 2026-12-06 (PR 177) · Urgent trades now; routine trades on one weekly ticket, with a rest after each.**
+  Owner 2026-12-06: "daily and weekly, depends on the urgency"; defaults approved with D155. URGENT = a protective exit
+  (stop-loss, trailing stop, profit-protect, trend break), the drawdown guard, a full sale a stop asked for
+  (`sell_position`), a decision about a fired rule (`rule_vs_sleeve`): shown at once, never held. ROUTINE = every other
+  card that changes a holding: held until the weekly ticket (Sunday 20:00 Israel time, open 28 hours), and in the
+  window it still rests if the same card was accepted, or a ticker would be traded the other way, in the last 10
+  trading days (protective exits never cause a rest). Cards that change no holding pass. A held card is served under
+  `ticket.held` with its reason and date and stays acceptable. All four are settings (`ticket_weekday`, `ticket_hour`,
+  `ticket_open_hours` (168 = off), `cooldown_trading_days`); the card minimum becomes 300 ILS / 1.5% of the book.
+  Netting the week's cards into one set of trades is not in this PR (BACKLOG TQ). → PR 177
 - **D157 · 2026-12-06 (PR 176.2) · Every accepted trade is a decision, scored against not making it.** One `decisions`
   row per Accept that traded (card, family, plan fingerprint, legs). Families: exit, band, realign, sleeve, cash, idea,
   plan, other (`decision_journal.family_of`; a trim is an exit unless a band or cap rule made it). Score at +5/+20/+60

@@ -1,7 +1,8 @@
 # Trade-quality plan (2026-12-06): review of Sep 4 - Dec 4 and PR 175-180
 
 **Status:** approved by the owner 2026-12-06, defaults included (D155). Active plan. Done: PR 175 (D154), PR 176.0-176.2
-(tax offset D156, decision journal D157). Next: PR 177.
+(tax offset D156, decision journal D157), PR 177 (weekly ticket + cooldown, D158). Next: PR 177b (net the ticket
+into one set of trades).
 Review doc (charts, evidence): https://claude.ai/artifact/8HQP6nWgnmgPURhbBWK2Qj
 How to work (gate, smokes, shipping): `EXECUTION_PLAN_2026-10-23_after-review.md` §0-§1, unchanged.
 Each PR is live and its smoke PASS before the next starts.

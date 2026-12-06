@@ -3440,6 +3440,13 @@ async def build_recommendations(session: AsyncSession, user: User,
     # PR 167: a "take them together" note about a card this split just dropped.
     from app.services.contradictions import drop_notes_about as _drop_notes
     _drop_notes(recs, contradictions, [d.get("id") for d in _dropped])
+    # PR 177 (D158): urgent trades now, routine ones on the weekly ticket, and no
+    # routine card reverses one accepted in the last N trading days.
+    from app.services import trade_ticket as _tt
+    _gate = await _tt.apply_gate(session, user, recs)
+    recs = _gate["shown"]
+    ticket = {"window": _gate.get("window"), "held": _gate.get("held") or [],
+              "error": _gate.get("error")}
     try:
         _hu_gone = await _hu.dismissed(session, user)
     except Exception:  # noqa: BLE001 -- a store hiccup shows them, never hides cards
@@ -3507,6 +3514,9 @@ async def build_recommendations(session: AsyncSession, user: User,
             logger.warning("rule banner reconciliation failed", exc_info=False)
 
     return {"count": len(recs), "objective": objective, "recommendations": recs[:12],
+            # PR 177: routine trades held for the weekly ticket or resting after a
+            # trade, each with its reason and when it is due. Still acceptable.
+            "ticket": ticket,
             # PR 70: past the first 12 a card used to vanish without a trace, and
             # which ones vanished is now decided by the priority score. They are
             # served, collapsed under "N more lower-priority suggestions".
@@ -6800,6 +6810,7 @@ async def apply_recommendation(session: AsyncSession, user: User, rec_id: str,
     # ("no longer applies") for a card that was plainly on screen.
     rec = next((r for r in (built.get("recommendations", [])
                             + built.get("more_recommendations", [])
+                            + ((built.get("ticket") or {}).get("held") or [])
                             # PR 102: a heads-up's one act option (D3).
                             + [h for h in built.get("headsups", []) if h.get("apply")])
                 if r["id"] == rec_id), None)

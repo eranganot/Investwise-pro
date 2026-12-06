@@ -1095,7 +1095,8 @@ async function loadToday(){
     const all=r.recommendations||[];
     const more=r.more_recommendations||[];
     RECMAP={};
-    all.concat(more).forEach(o=>{RECMAP[o.id]={amount:(o.est_amount==null?null:o.est_amount),
+    const held=((r.ticket||{}).held)||[];
+    all.concat(more).concat(held).forEach(o=>{RECMAP[o.id]={amount:(o.est_amount==null?null:o.est_amount),
                                  severity:o.severity||null};});
     const recs=all;
     // "Nothing to do" and "you ignored everything" and "an agent failed" are three
@@ -1113,6 +1114,7 @@ async function loadToday(){
     $("recs").innerHTML=blockerBanner(BLOCKERS)
       + (recs.length?withGoalSummary(recs,r.goal_summary,r.goal_summary_head):emptyRecs(hidden,done,hiddenCards))
       + (more.length?(MORE_HTML=withGoalSummary(more,recs.some(o=>o.dimension==="goal")?null:r.goal_summary,r.goal_summary_head),moreNote(more)):"")
+      + ticketNote(r.ticket)
       + (recs.length?historyNote(hiddenCards,hidden,done):"") + degradedNote(degraded)
       + headsupList((r.headsups||[]).filter(h=>!_blockIds.has(h.id)))
       + reviewTable(r.holding_review||[],all.concat(more));
@@ -1158,6 +1160,23 @@ async function loadToday(){
   }catch(e){$("risk").innerHTML=`<div class="muted">—</div>`;}
 }
 // PR 70: cards past the first 12, by priority. Collapsed, never dropped.
+// PR 177 (D158): routine trades wait for the weekly ticket, or rest after a trade.
+function _ticketWhen(iso){
+  if(!iso)return "";
+  const d=new Date(iso); if(isNaN(d))return String(iso).slice(0,10);
+  if(String(iso).length<=10)return d.toLocaleDateString(undefined,{weekday:"short",day:"numeric",month:"short"});
+  return d.toLocaleString(undefined,{weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
+}
+function ticketNote(t){
+  const held=(t&&t.held)||[]; if(!held.length)return "";
+  const w=t.window||{};
+  const rows=held.map(c=>{const h=c.ticket_hold||{};
+    return `<li style="margin:3px 0"><b>${c.title||""}</b> &mdash; ${h.why||""} <span class="mk">${h.reason==="ticket"?"opens":"until"} ${_ticketWhen(h.until)}</span></li>`;}).join("");
+  return `<details class="card" id="ticketBox" style="margin-top:12px"><summary class="nm" style="cursor:pointer">
+    Waiting for the trade ticket &middot; ${held.length} <span class="mk">${w.open?"ticket open now":"next ticket "+_ticketWhen(w.next_opens_at)}</span></summary>
+    <div class="mk" style="margin:6px 0">Stops and other protective exits never wait. Routine trades are decided together once a week, and none reverses a trade from the last two weeks. You can still accept one now.</div>
+    <ul style="margin:4px 0 8px 18px">${rows}</ul>${withGoalSummary(held,null,null)}</details>`;
+}
 function moreNote(more){
   return `<div class="card center muted" style="font-size:13px" id="moreRecs">
     ${more.length} more lower-priority ${more.length>1?"suggestions":"suggestion"} ·

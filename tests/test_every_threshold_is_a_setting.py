@@ -19,7 +19,7 @@ def test_the_defaults_are_the_constants_that_own_them():
     from app.services import headsup
     d = thresholds.defaults()
     assert d["min_card_tax_ils"] == headsup.MIN_TAX_SAVING_ILS == 50.0
-    assert d["min_card_trade_ils"] == 100.0 and d["min_card_trade_pct"] == 0.5
+    assert d["min_card_trade_ils"] == 300.0 and d["min_card_trade_pct"] == 1.5      # PR 177 (D158)
     assert d["min_funded_trade_ils"] == fund.MIN_TRADE_DEFAULT_ILS == 250.0
     assert d["cash_floor_ils"] == 150.0 and d["rebalance_band_pts"] == 3.0
     assert d["take_profit_fraction_pct"] == 25.0 and d["gain_line_pct"] == 25.0

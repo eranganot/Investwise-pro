@@ -1,0 +1,258 @@
+"""PR 177: urgent trades now, everything else on one weekly ticket (D158).
+
+The 2026-12-06 trade review: 924 legs and 1.08M ILS traded on a ~20k book in a
+quarter (~54x NAV); 143 ticker-days with the same ticker bought AND sold (27% of
+volume); "Bring your core back" (`rec_f6f017`) accepted 24 times since 10-23.
+Every generator was right about its own target and nothing stood between the
+cards and the button, so they took turns undoing each other -- the C30-C47
+backlog family, fixed one pair at a time.
+
+This is the gate between the generators and Today (owner, 2026-12-06: "daily
+and weekly, depends on the urgency"; defaults approved with the plan, D155):
+
+* URGENT -- a protective exit (stop-loss, trailing stop, profit-protect, trend
+  break), the drawdown guard, a full sale a stop asked for, a decision about a
+  fired rule. Shown at once, every day, untouched by everything below.
+* ROUTINE -- every other card that trades: realign, rebalance, bands and caps,
+  cash redeploy, sleeve funding, buy ideas, swaps, resizes. Held until the
+  weekly ticket opens (default Sunday 20:00 Israel time, open 28 hours), so
+  they are decided together, once a week, instead of one at a time all week.
+* COOLDOWN -- in the window too, a routine card waits if it is the same card as
+  one accepted in the last N trading days (default 10), or if it would trade a
+  ticker the other way from a routine decision in that time.
+* Cards that change no holding (rules, plan settings, standing orders) pass.
+
+A held card is not hidden: it is served under `ticket.held` with its reason and
+when it is due, and can still be accepted from there (logged like any accept).
+The minimum card size moves with the plan (min_card_trade 300 ILS / 1.5% of the
+book, `headsup`). True netting of the week's cards into one set of trades is the
+next step (BACKLOG TQ); this PR holds and groups them.
+"""
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+TZ = ZoneInfo("Asia/Jerusalem")
+
+# Defaults (D155). Each is a setting (`thresholds`): ticket_weekday,
+# ticket_hour, ticket_open_hours, cooldown_trading_days.
+TICKET_WEEKDAY = 6          # Python's weekday: Monday 0 ... Sunday 6
+TICKET_HOUR = 20            # local, Asia/Jerusalem
+TICKET_OPEN_HOURS = 28      # Sunday 20:00 -> Monday midnight; 168 = always open (gate off)
+COOLDOWN_TRADING_DAYS = 10
+
+PROTECTIVE = frozenset({"stop_loss", "trailing_stop", "profit_protect", "trend_break",
+                        "drawdown_guard"})
+# The kinds that change a holding. Everything else (rules, settings, plan fields)
+# changes no holding, so it is never held.
+TRADING_KINDS = frozenset({
+    "trim", "sell_losers", "sell_position", "fee_swap", "rebalance_to_objective",
+    "set_objective_and_rebalance", "buy_funded", "redeploy_cash", "fund_sleeve", "fund_plan",
+    "core_to_basket", "frontier_resize", "frontier_core", "held_cash", "sleeve_move",
+    "overweight_choice", "rule_vs_sleeve"})
+# Always urgent by kind: a full exit a rule asked for, and a decision about a fired rule.
+URGENT_KINDS = frozenset({"sell_position", "rule_vs_sleeve"})
+_SELL_KINDS = frozenset({"trim", "sell_position", "sell_losers"})
+_BUY_KINDS = frozenset({"buy_funded"})
+
+
+def _setting(key: str, default):
+    from app.services import thresholds
+    try:
+        return thresholds.get(key, default)
+    except Exception:  # noqa: BLE001 -- a settings hiccup keeps the default
+        return default
+
+
+def rule_type_of(card: dict) -> str:
+    ap = card.get("apply") if isinstance(card.get("apply"), dict) else {}
+    meta = card.get("meta") if isinstance(card.get("meta"), dict) else {}
+    return str(ap.get("rule_type") or meta.get("rule_type") or "").lower()
+
+
+def tier_of(card: dict) -> str:
+    """PURE. "urgent", "routine" or "none" (the card changes no holding)."""
+    ap = card.get("apply") if isinstance(card.get("apply"), dict) else {}
+    kind = str(ap.get("kind") or "none")
+    if kind not in TRADING_KINDS:
+        return "none"
+    pri = card.get("priority") if isinstance(card.get("priority"), dict) else {}
+    if kind in URGENT_KINDS or pri.get("protective") or rule_type_of(card) in PROTECTIVE:
+        return "urgent"
+    return "routine"
+
+
+def card_sides(card: dict) -> dict[str, str]:
+    """PURE. The tickers a card says it trades, and which way. {} when it does not say.
+
+    Read from the card's own fields only (`apply.ticker`, `apply.tickers`,
+    `apply.legs`, `meta.funding`), never from its prose.
+    """
+    ap = card.get("apply") if isinstance(card.get("apply"), dict) else {}
+    meta = card.get("meta") if isinstance(card.get("meta"), dict) else {}
+    kind = str(ap.get("kind") or "")
+    out: dict[str, str] = {}
+
+    def put(tk, side):
+        t = str(tk or "").upper()
+        if t and t != "CASH":
+            out[t] = side if out.get(t, side) == side else "both"
+
+    if ap.get("ticker") and kind in _SELL_KINDS:
+        put(ap["ticker"], "Sell")
+    elif ap.get("ticker") and kind in _BUY_KINDS:
+        put(ap["ticker"], "Buy")
+    for t in (ap.get("tickers") or []) if kind in _SELL_KINDS else []:
+        put(t, "Sell")
+    for leg in ap.get("legs") or []:
+        if isinstance(leg, dict) and leg.get("ticker"):
+            side = str(leg.get("side") or leg.get("action") or "buy").lower()
+            put(leg["ticker"], "Sell" if side.startswith("sell") else "Buy")
+    fund = meta.get("funding") if isinstance(meta.get("funding"), dict) else {}
+    for s in fund.get("sells") or []:
+        if isinstance(s, dict) and s.get("ticker"):
+            put(s["ticker"], "Sell")
+    return out
+
+
+def trading_days_between(a: date, b: date) -> int:
+    """PURE. Weekdays after `a` up to and including `b` (holidays not modelled)."""
+    if b <= a:
+        return 0
+    n, d = 0, a
+    while d < b:
+        d += timedelta(days=1)
+        if d.weekday() < 5:
+            n += 1
+    return n
+
+
+def add_trading_days(a: date, n: int) -> date:
+    d, left = a, int(n)
+    while left > 0:
+        d += timedelta(days=1)
+        if d.weekday() < 5:
+            left -= 1
+    return d
+
+
+def window(now: datetime, *, weekday: int | None = None, hour: int | None = None,
+           open_hours: float | None = None) -> dict:
+    """PURE. Is the weekly ticket open at `now`, and when it opened / closes / opens next."""
+    weekday = int(TICKET_WEEKDAY if weekday is None else weekday)
+    hour = int(TICKET_HOUR if hour is None else hour)
+    open_hours = float(TICKET_OPEN_HOURS if open_hours is None else open_hours)
+    local = now.astimezone(TZ)
+    back = (local.weekday() - weekday) % 7
+    start = (local - timedelta(days=back)).replace(hour=hour, minute=0, second=0, microsecond=0)
+    if start > local:
+        start -= timedelta(days=7)
+    end = start + timedelta(hours=open_hours)
+    is_open = open_hours >= 168 or local < end
+    nxt = start + timedelta(days=7)
+    return {"open": bool(is_open), "opened_at": start.isoformat(),
+            "closes_at": end.isoformat(), "next_opens_at": nxt.isoformat()}
+
+
+def gate(cards: list[dict], *, now: datetime, decisions: list[dict],
+         weekday: int | None = None, hour: int | None = None,
+         open_hours: float | None = None, cooldown_days: int | None = None) -> dict:
+    """PURE. Split Today's cards into the ones shown now and the ones held.
+
+    `decisions`: recent routine decisions as {"card_id", "decided_on" (date), "family",
+    "legs": [{"ticker", "side"}]} -- the journal (PR 176.2). Returns
+    {"shown": [...], "held": [...], "window": {...}}; a held card carries
+    `ticket_hold = {"reason", "why", "until"}` and every trading card its `tier`.
+    """
+    cooldown_days = int(COOLDOWN_TRADING_DAYS if cooldown_days is None else cooldown_days)
+    win = window(now, weekday=weekday, hour=hour, open_hours=open_hours)
+    today = now.astimezone(TZ).date()
+    recent = []
+    for d in decisions or []:
+        day = d.get("decided_on")
+        if isinstance(day, str):
+            day = date.fromisoformat(day[:10])
+        if day is None or trading_days_between(day, today) >= cooldown_days:
+            continue
+        recent.append({**d, "decided_on": day})
+    shown, held = [], []
+    for c in cards:
+        tier = tier_of(c)
+        if tier == "none":
+            shown.append(c)
+            continue
+        c["tier"] = tier
+        if tier == "urgent":
+            shown.append(c)
+            continue
+        hold = None
+        cid = str(c.get("id") or "")
+        same = [d for d in recent if cid and d.get("card_id") == cid]
+        if same:
+            last = max(d["decided_on"] for d in same)
+            hold = {"reason": "cooldown",
+                    "why": f"You accepted this card on {last.isoformat()}; it rests "
+                           f"{cooldown_days} trading days before it can trade again.",
+                    "until": add_trading_days(last, cooldown_days).isoformat()}
+        if hold is None:
+            sides = card_sides(c)
+            for d in sorted(recent, key=lambda x: x["decided_on"], reverse=True):
+                for leg in d.get("legs") or []:
+                    tk = str(leg.get("ticker") or "").upper()
+                    mine = sides.get(tk)
+                    if mine and mine != "both" and leg.get("side") and mine != leg["side"]:
+                        hold = {"reason": "cooldown",
+                                "why": (f"It would {mine.lower()} {tk}, which you "
+                                        f"{'bought' if leg['side'] == 'Buy' else 'sold'} on "
+                                        f"{d['decided_on'].isoformat()}; a routine trade does not "
+                                        f"reverse another within {cooldown_days} trading days."),
+                                "until": add_trading_days(d["decided_on"], cooldown_days).isoformat()}
+                        break
+                if hold:
+                    break
+        if hold is None and not win["open"]:
+            hold = {"reason": "ticket",
+                    "why": "Routine trades wait for the weekly trade ticket, so they are decided "
+                           "together instead of one at a time.",
+                    "until": win["next_opens_at"]}
+        if hold:
+            c["ticket_hold"] = hold
+            held.append(c)
+        else:
+            shown.append(c)
+    return {"shown": shown, "held": held, "window": win}
+
+
+async def recent_decisions(session, user, *, days: int = 21) -> list[dict]:
+    """Routine decisions of the last `days` calendar days, for the cooldown."""
+    from sqlalchemy import select
+
+    from app.models.tables import Decision
+    since = datetime.now(timezone.utc) - timedelta(days=days)
+    rows = (await session.execute(select(Decision).where(
+        Decision.subject == getattr(user, "email", None),
+        Decision.decided_at >= since))).scalars().all()
+    out = []
+    for r in rows:
+        if r.family == "exit":
+            continue          # a protective exit is never a reason to hold a routine card
+        out.append({"card_id": r.card_id, "family": r.family,
+                    "decided_on": r.decided_at.astimezone(TZ).date(),
+                    "legs": [{"ticker": x.get("ticker"), "side": x.get("side")}
+                             for x in (r.legs or [])]})
+    return out
+
+
+async def apply_gate(session, user, cards: list[dict], *, now: datetime | None = None) -> dict:
+    """The gate with the user's settings and journal. Never raises: on failure every
+    card is shown, as before this PR, and the reason is returned."""
+    try:
+        decisions = await recent_decisions(session, user)
+        return gate(cards, now=now or datetime.now(timezone.utc), decisions=decisions,
+                    weekday=int(_setting("ticket_weekday", TICKET_WEEKDAY)),
+                    hour=int(_setting("ticket_hour", TICKET_HOUR)),
+                    open_hours=float(_setting("ticket_open_hours", TICKET_OPEN_HOURS)),
+                    cooldown_days=int(_setting("cooldown_trading_days", COOLDOWN_TRADING_DAYS)))
+    except Exception as exc:  # noqa: BLE001 -- a gate failure must not hide cards
+        return {"shown": cards, "held": [], "window": None, "error": str(exc)}

@@ -58,7 +58,7 @@ def test_the_funding_payload_names_the_target_and_keeps_the_old_keys():
     assert '"cash_target_ils": round(cash_target_amount_ils(' in src
     assert '"cash_floor_ils": round(cash_target_amount_ils(' in src         # deprecated alias, same value
     from app.services import headsup
-    assert headsup.MIN_CARD_TRADE_ILS == 100.0 and headsup.MIN_TRADE_ILS == headsup.MIN_CARD_TRADE_ILS
+    assert headsup.MIN_CARD_TRADE_ILS == 300.0 and headsup.MIN_TRADE_ILS == headsup.MIN_CARD_TRADE_ILS  # PR 177
 
 
 class _Pick:
