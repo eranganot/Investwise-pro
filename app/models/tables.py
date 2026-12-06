@@ -162,6 +162,9 @@ class Transaction(Base, PKMixin, TimestampMixin):
     # or it cannot be reconciled against it.
     value_ils: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
     tax_ils: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
+    # PR 176.0 (0031): a Sell leg's signed realised gain in ILS. NULL on legs
+    # written before PR 176.1 -- the year's tax account reads theirs from tax.
+    gain_ils: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
     # What caused this leg: the accept kind, or "reconcile".
     source: Mapped[str | None] = mapped_column(String(40), nullable=True)
     note: Mapped[str | None] = mapped_column(String(255), nullable=True)
@@ -668,6 +671,33 @@ class CardSighting(Base, PKMixin, TimestampMixin):
     first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     seen_count: Mapped[int] = mapped_column(Integer, default=1)
+
+
+class Decision(Base, PKMixin, TimestampMixin):
+    """One accepted card: what was decided, and later whether it worked.
+
+    The 2026-12-06 trade review rebuilt 879 legs by hand to learn that the
+    protective exits earned about +22.9k ILS while the sleeve re-buys lost
+    24.5k -- nothing in the app recorded a decision as a decision, only its
+    legs. `family` groups cards for the "Did it work?" view; `legs` holds what
+    the accept traded; `benchmark` the SPY close and USD/ILS at that moment;
+    `scores` the +5/+20/+60 trading-day results once the nightly job has them.
+    Ships ALONE (D17, PR 176.0); the writer and the scorer come in PR 176.2.
+    """
+    __tablename__ = "decisions"
+
+    subject: Mapped[str] = mapped_column(String(255), index=True)   # user email
+    card_id: Mapped[str] = mapped_column(String(64), default="")
+    kind: Mapped[str] = mapped_column(String(40), default="")
+    family: Mapped[str] = mapped_column(String(24), default="")
+    title: Mapped[str] = mapped_column(String(200), default="")
+    reason: Mapped[str] = mapped_column(String(500), default="")
+    plan_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    legs: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    benchmark: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    scores: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    scored_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 # Deprecated alias (PR 116, L9): two helpers shared one name.

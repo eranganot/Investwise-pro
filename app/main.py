@@ -144,6 +144,9 @@ async def lifespan(app: FastAPI):
                     "source VARCHAR(40)",
                     "ALTER TABLE transactions ADD COLUMN IF NOT EXISTS "
                     "note VARCHAR(255)",
+                    # PR 176.0 (0031): a Sell leg's signed realised gain.
+                    "ALTER TABLE transactions ADD COLUMN IF NOT EXISTS "
+                    "gain_ils NUMERIC(20, 6)",
                     "ALTER TABLE transactions ALTER COLUMN position_id "
                     "DROP NOT NULL",
                     # And the CASCADE itself. Dropping NOT NULL is not enough:
