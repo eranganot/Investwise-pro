@@ -1392,7 +1392,8 @@ async def _execute_funded_sleeve(session: AsyncSession, user: User,
         rate = fx_rate(price_currency(p.market, p.meta if isinstance(p.meta, dict) else {}))
         price, basis = float(p.current_price or 0), float(p.cost_basis or 0)
         gross = shares * price * rate
-        tax = max(0.0, (price - basis) * shares * rate) * float(get_settings().cgt_rate)
+        gain = (price - basis) * shares * rate          # PR 176.1: signed, for the year's offset
+        tax = max(0.0, gain) * float(get_settings().cgt_rate)
         remaining = float(p.quantity) - shares
         if remaining <= 0:
             await delete_position(session, user, p.ticker, p.market)
@@ -1403,7 +1404,7 @@ async def _execute_funded_sleeve(session: AsyncSession, user: User,
         sold.append({"ticker": p.ticker, "shares": round(shares, 6),
                      "price": float(p.current_price or 0),          # PR 147: was not recorded
                      "value_ils": round(gross, 2), "tax_ils": round(tax, 2),
-                     "reason": leg.get("reason")})
+                     "gain_ils": round(gain, 2), "reason": leg.get("reason")})
     await session.flush()
 
     # Spend only cash that exists. `from_cash_ils` was planned against the book as
@@ -1465,11 +1466,12 @@ async def _execute_funded_sleeve(session: AsyncSession, user: User,
     # +132.11 on 08-31 and -340.67 on 09-01, captioned as -208.56 ILS of "money
     # you moved in or out" on a book where nothing moved in or out.
     from app.services import ledger_service as ledger
-    await ledger.record_legs(session, user, sold=sold, bought=bought,
-                             source="sleeve_fund",
-                             note="sleeve funded -- internal reallocation")
+    settled = await ledger.record_legs(session, user, sold=sold, bought=bought,
+                                       source="sleeve_fund",
+                                       note="sleeve funded -- internal reallocation")
     await session.commit()
     return {"sold": sold, "bought": bought, "skipped": skipped, "ledger_recorded": True,
+            "tax_offset": (settled if (settled or {}).get("settled_ils") else None),
             "tax_ils": round(tax_total, 2), "unspent_ils": leftover,
             "from_cash_ils": from_cash, "cash_ils": cash_after}
 

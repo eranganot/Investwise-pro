@@ -1426,7 +1426,8 @@ def plan_trades(verdict: dict, *, specs: dict[str, dict], holdings: list[dict]) 
                 sells.append({"ticker": h["ticker"].upper(), "strategy_id": sid,
                               "shares": round(h["shares"] * frac, 6),
                               "value_ils": round(h["value_ils"] * frac, 2),
-                              "tax_ils": round(h["tax_ils"] * frac, 2)})
+                              "tax_ils": round(h["tax_ils"] * frac, 2),
+                              "gain_ils": round(float(h.get("gain_ils") or 0.0) * frac, 2)})
     gross = sum(x["value_ils"] for x in sells)
     tax = sum(x["tax_ils"] for x in sells)
     net = gross - tax
@@ -2164,7 +2165,7 @@ async def refresh_all(session) -> dict:
 # --------------------------------------------------------------------------
 
 def _holdings_for_sale(rows) -> list[dict]:
-    from app.services.recommendations import _sale_value_ils
+    from app.services.recommendations import _sale_gain_ils, _sale_value_ils
     out = []
     for p in rows:
         q = float(p.quantity or 0)
@@ -2173,7 +2174,9 @@ def _holdings_for_sale(rows) -> list[dict]:
         gross, tax = _sale_value_ils(q, float(p.current_price or 0), float(p.cost_basis or 0),
                                      p.market, p.meta)
         out.append({"ticker": (p.ticker or "").upper(), "shares": q,
-                    "value_ils": gross, "tax_ils": tax})
+                    "value_ils": gross, "tax_ils": tax,
+                    "gain_ils": _sale_gain_ils(q, float(p.current_price or 0),
+                                               float(p.cost_basis or 0), p.market, p.meta)})
     return out
 
 
@@ -3022,7 +3025,8 @@ async def apply_resize(session, user, spec: dict) -> dict:
             tax_total += res["tax"]
             net_total += net
             sold.append({"ticker": tk, "shares": round(res["shares"], 6), "price": res.get("price"),
-                         "value_ils": round(res["gross"], 2), "tax_ils": round(res["tax"], 2)})
+                         "value_ils": round(res["gross"], 2), "tax_ils": round(res["tax"], 2),
+                         "gain_ils": round(res["gain"], 2)})
         rows = await list_positions(session, user)
 
     total_w = sum(weights.values())
@@ -3044,8 +3048,8 @@ async def apply_resize(session, user, spec: dict) -> dict:
     if grows:
         from app.services import ledger_service as ledger
         from app.services.strategy_service import load_basket
-        await ledger.record_legs(session, user, sold=sold, bought=got, source=CARD_KIND,
-                                 note="frontier resize: shrink legs")
+        _settled = await ledger.record_legs(session, user, sold=sold, bought=got, source=CARD_KIND,
+                                            note="frontier resize: shrink legs")
         for r in grows:
             res = await load_basket(session, user, r["strategy_id"], sleeve_pct=float(r["to_pct"]),
                                     mode="fund", honour_holds=True)
@@ -3060,6 +3064,8 @@ async def apply_resize(session, user, spec: dict) -> dict:
             + ("; funded " + ", ".join(g_["strategy_id"] for g_ in grown) + " from the plan's overweights" if grown else "")
             + ". Sleeve caps re-levelled.")
     out_extra = {"grown": grown, "ledger_recorded": True} if grows else {}
+    if grows and (_settled or {}).get("settled_ils"):
+        out_extra["tax_offset"] = _settled          # PR 176.1: read by the conservation check
     return {"note": note, "resized": resized, "sold": sold, "bought": got, **out_extra,
             "skipped_buys": bought.get("skipped", []), "tax_ils": round(tax_total, 2),
             "net_raised_ils": round(net_total, 2), "caps": caps,

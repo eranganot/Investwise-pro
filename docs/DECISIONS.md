@@ -224,6 +224,13 @@
   must fail on HEAD. Validate the instrument before believing the number.
 - **D36 · 2026-10-07 (PR 104c.1) · `conftest.py` fails the run on any unregistered skip; caches have TTL settings tests can zero.**
 - **D37 · 2026-10-05 (PR 94) · CI cancels duplicate runs for the same SHA.**
+- **D156 · 2026-12-06 (PR 176.1) · Realised losses offset realised gains within the calendar year.** Owner, 2026-12-06:
+  "the model should offset gains and losses" (BACKLOG T1). Each sale still pays CGT on its own gain when it happens (card
+  estimates are unchanged), and every Sell leg keeps its signed gain (`transactions.gain_ils`). After any accept that
+  sells, `tax_account.settle` nets the year: owed = cgt x max(0, net gain); the difference from what was charged is
+  refunded (or charged) to cash as one `tax_offset` CASH Adjust leg of value 0 (never a deposit). No carry-forward of a
+  net loss into the next year (not decided). Legs before PR 176.1 read their gain back from their tax, so 2026's earlier
+  losses cannot be recovered. → PR 176.1
 - **D155 · 2026-12-06 · The trade-quality plan (PR 175-180) is the active order of work.** From the 2026-12-06 review
   of Sep 4 - Dec 4 (`docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md`): honest scoreboard (175), decision journal (176),
   one trade ticket per cycle with urgent/routine tiers (177), cost-aware legs + turnover budget (178), plan changes

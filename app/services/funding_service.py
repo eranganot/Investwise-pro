@@ -720,6 +720,9 @@ def plan_funding(rows, snap, plan, objective: str | None, cap: float,
             tax = gain_per_share * shares * rate * cgt
             sells.append({"ticker": cand["ticker"], "market": cand["market"], "shares": shares,
                           "value_ils": round(value, 2), "tax_ils": round(tax, 2),
+                          # PR 176.1: signed, for the year's offset (a plan leg;
+                          # the Accept that executes it records its own).
+                          "gain_ils": round((cand["price"] - cand["cost_basis"]) * shares * rate, 2),
                           # Carried so a caller can tell whether the proceeds are
                           # going straight back into the class they came out of.
                           "asset_class": cand.get("asset_class"),
