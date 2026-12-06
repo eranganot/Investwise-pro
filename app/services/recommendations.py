@@ -6793,7 +6793,9 @@ async def _apply_held_cash(session: AsyncSession, user: User, rec: dict, spec: d
 async def apply_recommendation(session: AsyncSession, user: User, rec_id: str,
                                choice: str | None = None,
                                level: float | None = None,
-                               alloc: str | None = None) -> dict | None:
+                               alloc: str | None = None,
+                               include_held: bool = True,
+                               ticket_id: str | None = None) -> dict | None:
     """Accept = apply the recommendation to holdings/plan immediately.
 
     Sales don't just delete holdings — the net-of-tax proceeds are credited to a
@@ -6810,7 +6812,9 @@ async def apply_recommendation(session: AsyncSession, user: User, rec_id: str,
     # ("no longer applies") for a card that was plainly on screen.
     rec = next((r for r in (built.get("recommendations", [])
                             + built.get("more_recommendations", [])
-                            + ((built.get("ticket") or {}).get("held") or [])
+                            # PR 177b: the weekly ticket's own run passes False, so a
+                            # card its earlier legs put to rest is skipped, not run.
+                            + (((built.get("ticket") or {}).get("held") or []) if include_held else [])
                             # PR 102: a heads-up's one act option (D3).
                             + [h for h in built.get("headsups", []) if h.get("apply")])
                 if r["id"] == rec_id), None)
@@ -7156,19 +7160,19 @@ async def apply_recommendation(session: AsyncSession, user: User, rec_id: str,
         session, user, kind, rec_id, shares_before, ledger_before)
     conservation = await _conservation_report(
         session, user, kind, rec_id, nav_before, book_before, detail)
-    await _journal(session, user, rec, spec, kind, rec_id, detail)
+    await _journal(session, user, rec, spec, kind, rec_id, detail, ticket_id=ticket_id)
     return {"applied": kind, "title": rec["title"], **detail, **conservation}
 
 
 async def _journal(session, user, rec: dict, spec: dict, kind: str, rec_id: str,
-                   detail: dict) -> None:
+                   detail: dict, ticket_id: str | None = None) -> None:
     """PR 176.2: one decision-journal row per Accept that traded. Never raises."""
     from app.services import decision_journal as dj
     try:
         row = await dj.record(
             session, user, card_id=rec_id, kind=kind, title=str(rec.get("title") or ""),
             reason=str(rec.get("action") or rec.get("line") or rec.get("why") or ""),
-            rule_type=(spec or {}).get("rule_type"), detail=detail)
+            rule_type=(spec or {}).get("rule_type"), detail=detail, ticket_id=ticket_id)
         if row is not None:
             await session.commit()
             detail["decision_id"] = str(row.id)

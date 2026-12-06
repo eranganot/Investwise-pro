@@ -256,3 +256,77 @@ async def apply_gate(session, user, cards: list[dict], *, now: datetime | None =
                     cooldown_days=int(_setting("cooldown_trading_days", COOLDOWN_TRADING_DAYS)))
     except Exception as exc:  # noqa: BLE001 -- a gate failure must not hide cards
         return {"shown": cards, "held": [], "window": None, "error": str(exc)}
+
+
+# ------------------------------------------------------------------ PR 177b
+
+MAX_TICKET_CARDS = 8      # one request; each card rebuilds Today (seconds each)
+
+
+async def accept_ticket(session, user, *, skip: list[str] | None = None,
+                        now: datetime | None = None) -> dict:
+    """PR 177b: accept the open ticket's routine cards in ONE action.
+
+    Runs the routine cards shown on Today, highest priority first, through the
+    same Accept as a single card (`apply_recommendation`, which writes the
+    ledger, the tax account, the conservation check and the decision). Between
+    cards Today is rebuilt, so each one is sized on the book the previous ones
+    left -- and a card the earlier legs put to rest (it would now reverse one of
+    them) is skipped, not run. Every decision carries the ticket's id.
+
+    This is sequencing with a stop, not arithmetic netting: two cards that sell
+    different things to buy different things both run. The rest rule is what
+    stops them undoing each other (D158). Refused while the ticket is closed --
+    a single card can still be accepted then.
+    """
+    import uuid as _uuid
+
+    from app.services import buyback_hold as _bh
+    from app.services import recommendations as rr
+
+    built = await rr.build_recommendations(session, user)
+    win = (built.get("ticket") or {}).get("window") or {}
+    if not win.get("open"):
+        return {"ok": False, "error": "The trade ticket is closed.",
+                "reason": f"It opens {win.get('next_opens_at') or 'on the ticket day'}; "
+                          "a single card can still be accepted from its own Accept."}
+    skip = {str(s) for s in (skip or [])}
+    queue = [c for c in (built.get("recommendations", []) + built.get("more_recommendations", []))
+             if c.get("tier") == "routine"]
+    ticket_id = "tkt_" + _uuid.uuid4().hex[:10]
+    done, skipped, failed = [], [], []
+    for c in queue:
+        cid = str(c.get("id") or "")
+        if cid in skip:
+            skipped.append({"id": cid, "title": c.get("title"), "why": "you skipped it"})
+            continue
+        if len(done) >= MAX_TICKET_CARDS:
+            skipped.append({"id": cid, "title": c.get("title"),
+                            "why": f"over {MAX_TICKET_CARDS} trades in one run -- accept it next"})
+            continue
+        try:
+            out = await rr.apply_recommendation(session, user, cid, include_held=False,
+                                                ticket_id=ticket_id)
+        except _bh.HeldBack as exc:
+            await session.rollback()
+            failed.append({"id": cid, "title": c.get("title"), "why": str(exc)})
+            continue
+        if out is None:
+            skipped.append({"id": cid, "title": c.get("title"),
+                            "why": "an earlier trade on this ticket changed it, or it now rests "
+                                   "after one -- it is no longer offered"})
+            continue
+        if out.get("ok") is False:
+            failed.append({"id": cid, "title": c.get("title"),
+                           "why": " ".join(str(x) for x in (out.get("error"), out.get("reason")) if x)
+                           or "refused"})
+            continue
+        await rr.complete_recommendation(session, user, cid, None)
+        done.append({"id": cid, "title": c.get("title"), "applied": out.get("applied"),
+                     "decision_id": out.get("decision_id"),
+                     "tax_ils": out.get("tax_ils"), "nav_drift_ils": out.get("nav_drift_ils")})
+    return {"ok": True, "ticket_id": ticket_id, "accepted": done, "skipped": skipped,
+            "failed": failed,
+            "note": (f"{len(done)} trade(s) accepted as one ticket"
+                     + (f", {len(skipped)} skipped" if skipped else "")
+                     + (f", {len(failed)} refused" if failed else "") + ".")}

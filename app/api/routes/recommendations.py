@@ -76,6 +76,24 @@ def refusal_text(result: dict) -> str:
     return " ".join(parts)
 
 
+class TicketAccept(BaseModel):
+    skip: list[str] = []
+
+
+@router.post("/trade-ticket/accept", dependencies=[Depends(require_role(Role.ANALYST))])
+async def accept_trade_ticket(body: TicketAccept | None = None,
+                              session: AsyncSession = Depends(get_session),
+                              user: User = Depends(acting_user)) -> dict:
+    """PR 177b: accept the open weekly ticket's routine cards in one action,
+    highest priority first, each sized on the book the previous ones left; a card
+    an earlier leg put to rest is skipped. 409 while the ticket is closed."""
+    from app.services.trade_ticket import accept_ticket
+    out = await accept_ticket(session, user, skip=(body.skip if body else []))
+    if not out.get("ok"):
+        raise HTTPException(status_code=409, detail=f"{out.get('error')} {out.get('reason') or ''}".strip())
+    return out
+
+
 @router.post("/recommendations/{rec_id}/accept", dependencies=[Depends(require_role(Role.ANALYST))])
 async def accept_recommendation(rec_id: str, state: CardState | None = None,
                                 choice: str | None = Query(None, pattern="^(sell|keep|buy|redeploy|trim|raise|o[1-9])$"),

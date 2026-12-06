@@ -158,7 +158,7 @@ async def plan_version(session, user) -> str | None:
 
 async def record(session, user, *, card_id: str, kind: str, title: str = "",
                  reason: str = "", rule_type: str | None = None, detail: dict,
-                 decided_at: datetime | None = None) -> object | None:
+                 decided_at: datetime | None = None, ticket_id: str | None = None) -> object | None:
     """Write one decision for an Accept that traded. Never raises; nothing if no legs."""
     from app.models.tables import Decision
     try:
@@ -170,7 +170,9 @@ async def record(session, user, *, card_id: str, kind: str, title: str = "",
                        title=(title or "")[:200], reason=(reason or "")[:500],
                        plan_version=await plan_version(session, user),
                        decided_at=decided_at or datetime.now(timezone.utc),
-                       legs=legs, benchmark={"ticker": BENCHMARK, "basis": "ILS"})
+                       legs=legs, benchmark={"ticker": BENCHMARK, "basis": "ILS",
+                                             # PR 177b: accepted as part of one weekly ticket.
+                                             **({"ticket": ticket_id} if ticket_id else {})})
         session.add(row)
         await session.flush()
         return row

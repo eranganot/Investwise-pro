@@ -1112,6 +1112,7 @@ async function loadToday(){
     BLOCKERS=r.blockers||[];
     const _blockIds=new Set(BLOCKERS.map(b=>b.id));
     $("recs").innerHTML=blockerBanner(BLOCKERS)
+      + ticketHeader(r.ticket, all.concat(more))
       + (recs.length?withGoalSummary(recs,r.goal_summary,r.goal_summary_head):emptyRecs(hidden,done,hiddenCards))
       + (more.length?(MORE_HTML=withGoalSummary(more,recs.some(o=>o.dimension==="goal")?null:r.goal_summary,r.goal_summary_head),moreNote(more)):"")
       + ticketNote(r.ticket)
@@ -1166,6 +1167,31 @@ function _ticketWhen(iso){
   const d=new Date(iso); if(isNaN(d))return String(iso).slice(0,10);
   if(String(iso).length<=10)return d.toLocaleDateString(undefined,{weekday:"short",day:"numeric",month:"short"});
   return d.toLocaleString(undefined,{weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
+}
+// PR 177b: one Accept for the open ticket's routine trades (untick to skip one).
+function ticketHeader(t, shown){
+  const w=(t&&t.window)||{}; if(!w.open)return "";
+  const routine=(shown||[]).filter(c=>c.tier==="routine"); if(!routine.length)return "";
+  const rows=routine.map(c=>`<label style="display:block;margin:3px 0"><input type="checkbox" class="tkt" value="${c.id}" checked>
+    ${c.title||c.id}${c.est_amount!=null?` <span class="mk">&middot; \u20aa${Math.round(Math.abs(c.est_amount)).toLocaleString()}</span>`:""}</label>`).join("");
+  return `<div class="card" id="ticketHead" style="margin-bottom:10px"><b>This week's trade ticket</b>
+    <span class="mk">&middot; ${routine.length} routine ${routine.length>1?"trades":"trade"} &middot; open until ${_ticketWhen(w.closes_at)}</span>
+    <div class="mk" style="margin:4px 0 6px">Accepted together, highest priority first; each is sized on the book the ones before it leave, and one an earlier trade would undo is skipped. Untick any you do not want.</div>
+    ${rows}<button class="acc" style="margin-top:8px" onclick="acceptTicket(this)">Accept the ticket</button>
+    <div id="ticketOut" class="mk" style="margin-top:6px"></div></div>`;
+}
+async function acceptTicket(btn){
+  const box=$("ticketHead"); if(!box)return;
+  const skip=[...box.querySelectorAll("input.tkt")].filter(x=>!x.checked).map(x=>x.value);
+  btn.disabled=true; $("ticketOut").textContent="Accepting… each trade is sized on the book the last one left.";
+  try{
+    const res=await fetch("/api/v1/trade-ticket/accept",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({skip})});
+    const j=await res.json();
+    if(!res.ok){$("ticketOut").textContent=j.detail||"Not accepted.";btn.disabled=false;return;}
+    const lines=(j.accepted||[]).map(a=>"✓ "+a.title).concat((j.skipped||[]).map(a=>"– "+a.title+": "+a.why)).concat((j.failed||[]).map(a=>"✗ "+a.title+": "+a.why));
+    $("ticketOut").innerHTML=`<b>${j.note}</b><div>${lines.join("<br>")}</div>`;
+    setTimeout(()=>{ if(typeof loadToday==="function")loadToday(); },2500);
+  }catch(e){$("ticketOut").textContent=String(e);btn.disabled=false;}
 }
 function ticketNote(t){
   const held=(t&&t.held)||[]; if(!held.length)return "";
