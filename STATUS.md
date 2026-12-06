@@ -73,7 +73,9 @@ which reads source by line number and ran while `nav_history.py` was being edite
 files, 53 passed). ruff clean on `app` and `tests`.
 
 **Smoke.** `scripts/smoke/smoke-pr175-benchmark-in-shekels.ps1`. Against `e777bc3` (before the fix) it FAILs the two
-claims (basis empty; the line still -5.47%) and PASSes the rest, so the fields it reads exist. After deploy: pending (recorded in the follow-up).
+claims (basis empty; the line still -5.47%) and PASSes the rest, so the fields it reads exist. **Production `5f3939f`: PASS 6/0/0** (2026-12-06 14:39 UTC):
+basis ILS, 69 points on 69 dates; account -13.15%, SPY in ₪ +2.34%, gap 15.49 pts (the dollar line read -5.47%);
+worst fall: account -23.46%, SPY -6.17%; the account line unchanged; `sw.js` iw-v78 served. CI on `5f3939f`: lint + test-postgres green.
 
 ## PR 174 -- An unbought sleeve is bought with its own stocks (D153)
 
