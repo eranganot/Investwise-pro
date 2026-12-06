@@ -32,6 +32,9 @@ logger = logging.getLogger("investwise.decisions")
 
 HORIZONS = (5, 20, 60)
 BACKFILL_FROM = "2026-10-23"
+# Bumped when the rebuild changes: rows of an older rebuild are replaced once.
+# v2 (PR 176.3): a card id is reused on later days, so one accept is a card AND a minute.
+BACKFILL_VERSION = 2
 FX_TICKER = "ILS=X"
 BENCHMARK = "SPY"
 
@@ -182,7 +185,12 @@ _CARD = re.compile(r"card (\S+)")
 
 
 def group_ledger(rows: list[dict], *, since: str = BACKFILL_FROM) -> list[dict]:
-    """PURE. Ledger legs -> decisions: one per card note, else one per source and minute.
+    """PURE. Ledger legs -> decisions: one per card note and minute, else per source and minute.
+
+    A card's id is stable across days (the core realign card `rec_f6f017` was
+    accepted on 2026-10-23 and again on 10-31), so the card alone merged a week
+    of accepts into one decision -- 99 legs, 120k ILS (PR 176.3). One accept
+    writes its legs within the same minute.
 
     `rows` are ledger dicts (`ledger_service.recent` shape plus `at`). Only Buy and
     Sell legs from `since` on; CASH and zero-value legs dropped.
@@ -196,7 +204,7 @@ def group_ledger(rows: list[dict], *, since: str = BACKFILL_FROM) -> list[dict]:
         if not tk or tk == "CASH" or float(r.get("value_ils") or 0) <= 0:
             continue
         m = _CARD.search(str(r.get("note") or ""))
-        key = (r.get("source") or "", m.group(1)) if m else (r.get("source") or "", at[:16])
+        key = (r.get("source") or "", m.group(1) if m else "", at[:16])
         g = groups.setdefault(key, {"card_id": m.group(1) if m else "", "kind": r.get("source") or "",
                                     "decided_at": at, "legs": []})
         g["legs"].append({"ticker": tk, "side": r["side"],
@@ -210,17 +218,24 @@ def group_ledger(rows: list[dict], *, since: str = BACKFILL_FROM) -> list[dict]:
 
 async def backfill(session, user) -> int:
     """Rebuild decisions from the ledger since BACKFILL_FROM, once. Returns rows written."""
-    from sqlalchemy import func, select
+    from sqlalchemy import select
 
     from app.models.tables import Decision, RuleEvent, Transaction
     subj = getattr(user, "email", None)
-    have = (await session.execute(select(func.count()).select_from(Decision).where(
-        Decision.subject == subj))).scalar() or 0
-    if have:
+    mine = (await session.execute(select(Decision).where(Decision.subject == subj))).scalars().all()
+    rebuilt = [d for d in mine if (d.benchmark or {}).get("backfilled")]
+    if rebuilt and all((d.benchmark or {}).get("backfilled") == BACKFILL_VERSION for d in rebuilt):
         return 0
+    live = [d for d in mine if not (d.benchmark or {}).get("backfilled")]
+    for d in rebuilt:                     # an older rebuild is replaced, once
+        await session.delete(d)
+    await session.flush()
     start = datetime.fromisoformat(BACKFILL_FROM).replace(tzinfo=timezone.utc)
-    txs = (await session.execute(select(Transaction).where(
-        Transaction.subject == subj, Transaction.executed_at >= start))).scalars().all()
+    q = select(Transaction).where(Transaction.subject == subj, Transaction.executed_at >= start)
+    if live:
+        # Accepts since PR 176.2 wrote their own decision: the ledger fills in only before them.
+        q = q.where(Transaction.executed_at < min(d.decided_at for d in live))
+    txs = (await session.execute(q)).scalars().all()
     rows = [{"at": t.executed_at.isoformat() if t.executed_at else "", "ticker": t.ticker,
              "side": t.txn_type, "quantity": float(t.quantity or 0), "price": float(t.price or 0),
              "value_ils": float(t.value_ils or 0), "tax_ils": float(t.tax_ils or 0),
@@ -244,7 +259,8 @@ async def backfill(session, user) -> int:
         session.add(Decision(subject=subj or "", card_id=cid[:64], kind=g["kind"][:40],
                              family=family_of(g["kind"], rt), title="(rebuilt from the ledger)",
                              reason="", plan_version=None, decided_at=at, legs=g["legs"],
-                             benchmark={"ticker": BENCHMARK, "basis": "ILS", "backfilled": True}))
+                             benchmark={"ticker": BENCHMARK, "basis": "ILS",
+                                        "backfilled": BACKFILL_VERSION}))
         n += 1
     await session.flush()
     return n

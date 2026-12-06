@@ -256,3 +256,77 @@ async def _read(subj):
             return (await s.execute(select(Decision).where(Decision.subject == subj))).scalars().all()
     finally:
         await eng.dispose()
+
+
+# ---------------------------------------------------------------- PR 176.3
+
+def test_a_card_accepted_on_two_days_is_two_decisions():
+    """Production 2026-12-06: `rec_f6f017` (the core realign) was accepted on 10-23
+    and again on 10-31; grouping by the card alone made one decision of 99 legs."""
+    rows = [
+        {"at": "2026-10-23T10:29:29+00:00", "side": "Sell", "ticker": "BND", "value_ils": 1000,
+         "source": "core_to_basket", "note": "card rec_f6f017"},
+        {"at": "2026-10-23T10:29:30+00:00", "side": "Buy", "ticker": "VTI", "value_ils": 990,
+         "source": "core_to_basket", "note": "card rec_f6f017"},
+        {"at": "2026-10-31T17:22:03+00:00", "side": "Sell", "ticker": "BND", "value_ils": 2830,
+         "source": "core_to_basket", "note": "card rec_f6f017"},
+    ]
+    g = dj.group_ledger(rows)
+    assert [(x["card_id"], x["decided_at"][:10], len(x["legs"])) for x in g] == [
+        ("rec_f6f017", "2026-10-23", 2), ("rec_f6f017", "2026-10-31", 1)]
+
+
+def test_an_older_rebuild_is_replaced_and_live_decisions_are_kept():
+    import asyncio
+
+    from sqlalchemy import delete, select
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from app.core.config import get_settings
+    from app.models.tables import Decision, Transaction
+
+    subj = "dj-rebuild@test.local"
+
+    async def go():
+        with TestClient(m.app):
+            pass
+        eng = create_async_engine(get_settings().database_url, poolclass=NullPool)
+        try:
+            async with async_sessionmaker(eng, expire_on_commit=False)() as s:
+                await s.execute(delete(Decision).where(Decision.subject == subj))
+                await s.execute(delete(Transaction).where(Transaction.subject == subj))
+                for day, tk in ((23, "BND"), (31, "BND"), (5, "VTI")):
+                    mon = 12 if day == 5 else 10
+                    s.add(Transaction(subject=subj, ticker=tk, txn_type="Sell", quantity=1, price=10,
+                                      value_ils=500, tax_ils=0, source="core_to_basket",
+                                      note="card rec_f6f017",
+                                      executed_at=datetime(2026, mon, day, 12, tzinfo=timezone.utc)))
+                # A v1 rebuild (the merged one) and a live decision from 12-05.
+                s.add(Decision(subject=subj, card_id="rec_f6f017", kind="core_to_basket", family="realign",
+                               decided_at=datetime(2026, 10, 23, 12, tzinfo=timezone.utc),
+                               legs=[{"ticker": "BND", "side": "Sell", "value_ils": 1000.0}],
+                               benchmark={"backfilled": True}))
+                s.add(Decision(subject=subj, card_id="rec_f6f017", kind="core_to_basket", family="realign",
+                               decided_at=datetime(2026, 12, 5, 12, tzinfo=timezone.utc),
+                               legs=[{"ticker": "VTI", "side": "Sell", "value_ils": 500.0}],
+                               benchmark={"ticker": "SPY"}))
+                await s.commit()
+                user = SimpleNamespace(email=subj)
+                n = await dj.backfill(s, user)
+                await s.commit()
+                again = await dj.backfill(s, user)
+                rows = (await s.execute(select(Decision).where(Decision.subject == subj)
+                                        .order_by(Decision.decided_at))).scalars().all()
+                await s.execute(delete(Decision).where(Decision.subject == subj))
+                await s.execute(delete(Transaction).where(Transaction.subject == subj))
+                await s.commit()
+                return n, again, rows
+        finally:
+            await eng.dispose()
+
+    n, again, rows = asyncio.run(go())
+    assert n == 2 and again == 0, (n, again)
+    assert [(r.decided_at.date().isoformat(), bool((r.benchmark or {}).get("backfilled"))) for r in rows] == [
+        ("2026-10-23", True), ("2026-10-31", True), ("2026-12-05", False)], \
+        "the v1 row is replaced by two, and the live decision is not rebuilt twice"
