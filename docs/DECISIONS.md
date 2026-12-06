@@ -224,6 +224,19 @@
   must fail on HEAD. Validate the instrument before believing the number.
 - **D36 · 2026-10-07 (PR 104c.1) · `conftest.py` fails the run on any unregistered skip; caches have TTL settings tests can zero.**
 - **D37 · 2026-10-05 (PR 94) · CI cancels duplicate runs for the same SHA.**
+- **D155 · 2026-12-06 · The trade-quality plan (PR 175-180) is the active order of work.** From the 2026-12-06 review
+  of Sep 4 - Dec 4 (`docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md`): honest scoreboard (175), decision journal (176),
+  one trade ticket per cycle with urgent/routine tiers (177), cost-aware legs + turnover budget (178), plan changes
+  with a record and a cost (179), drawdown budget beside the goal (180). Owner approved the defaults: routine ticket
+  Sunday 20:00 Israel time; minimum leg max(300 ILS, 1.5% of NAV); 10 trading days cooldown and re-entry wait;
+  turnover budget 4x NAV a quarter; 30-day minimum between plan reshapes (one-tap override, logged); drawdown budget
+  20%, and it wins over the 30%/yr goal when they conflict; the 70% leveraged ceiling is revisited after PR 180.
+  The book is a model book (not mirrored at a broker). → PR 175-180
+- **D154 · 2026-12-06 (PR 175) · The account chart's benchmark is SPY in shekels.** The account line is the ILS NAV,
+  so the benchmark is SPY's close x USD/ILS (`ILS=X`, nearest earlier FX within 3 days), chained over the same
+  measured steps. With no FX history the line is withheld, never drawn in dollars. Both lines report their worst fall
+  from a high (`max_drawdown_pct`). Measured 2026-09-04 -> 12-04: account -13.15%, SPY in dollars -5.2% (what the
+  chart drew), SPY in shekels +2.6%. → PR 175
 - **D153 · 2026-12-03 (PR 174) · An unbought sleeve is bought with its own stocks, and funding sells what is over
   the plan's weight for a name first.** (1) For the class rebalance only (its card and its Accept), every sleeve ticker
   held below its target by a trade's worth has that gap moved from its class into Cash: the money waits for the sleeve's

@@ -903,7 +903,7 @@ function drawTodayReal(h){
   const _ds=[{label:"You",data:_pad(h.pct),borderColor:col,backgroundColor:col+"22",
               fill:true,pointRadius:0,tension:.12,borderWidth:2,spanGaps:false}];
   if(bm&&bm.pct&&bm.pct.length===h.dates.length){
-    _ds.push({label:bm.ticker||"SPY",data:_pad(bm.pct),borderColor:"#8b97a8",
+    _ds.push({label:(bm.ticker||"SPY")+(bm.basis==="ILS"?" in \u20aa":""),data:_pad(bm.pct),borderColor:"#8b97a8",
               borderDash:[4,3],fill:false,pointRadius:0,tension:.12,
               borderWidth:1.5,spanGaps:false});
   }
@@ -941,8 +941,14 @@ function drawTodayReal(h){
   // tells the reader the checking has already been done. It may only make that
   // claim when the app has actually accounted for everything it can see.
   const unexplained=h.unexplained_flows||[];
+  // PR 175: the benchmark in shekels, and both worst falls, on one line.
+  const _bmLine=(bm&&bm.basis==="ILS"&&bm.total_pct!=null)
+    ? `<div style="margin-top:2px">${bm.ticker||"SPY"} in \u20aa: <b>${bm.total_pct>=0?"+":""}${r2(bm.total_pct)}%</b>`+
+      (h.max_drawdown_pct!=null&&bm.max_drawdown_pct!=null
+        ? ` &middot; worst fall from a high: you <b>${r2(h.max_drawdown_pct)}%</b>, ${bm.ticker||"SPY"} <b>${r2(bm.max_drawdown_pct)}%</b>`:"")+`</div>`
+    : "";
   cap.innerHTML=`<b class="${chg>=0?'ok':'bad'}">${chg>=0?"+":""}${chg}%</b> over ${h.dates.length} recorded days `+
-    `(${h.window.start} to ${h.window.end})`+
+    `(${h.window.start} to ${h.window.end})`+_bmLine+
     (prov
       ? `<div style="margin-top:2px"><b class="${prov.pct>=0?'ok':'bad'}">Today so far: ${prov.pct>=0?"+":""}${r2(prov.pct)}%</b>
          <span class="mk">(dashed, live prices against ${prov.since}'s close, not yet recorded)</span></div>`
