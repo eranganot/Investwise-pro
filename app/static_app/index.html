@@ -1197,7 +1197,7 @@ function ticketNote(t){
   const held=(t&&t.held)||[]; if(!held.length)return "";
   const w=t.window||{};
   const rows=held.map(c=>{const h=c.ticket_hold||{};
-    return `<li style="margin:3px 0"><b>${c.title||""}</b> &mdash; ${h.why||""} <span class="mk">${h.reason==="ticket"?"opens":"until"} ${_ticketWhen(h.until)}</span></li>`;}).join("");
+    return `<li style="margin:3px 0"><b>${c.title||""}</b> &mdash; ${h.why||""}${h.until?` <span class="mk">${h.reason==="ticket"?"opens":"until"} ${_ticketWhen(h.until)}</span>`:""}</li>`;}).join("");
   return `<details class="card" id="ticketBox" style="margin-top:12px"><summary class="nm" style="cursor:pointer">
     Waiting for the trade ticket &middot; ${held.length} <span class="mk">${w.open?"ticket open now":"next ticket "+_ticketWhen(w.next_opens_at)}</span></summary>
     <div class="mk" style="margin:6px 0">Stops and other protective exits never wait. Routine trades are decided together once a week, and none reverses a trade from the last two weeks. You can still accept one now.</div>
@@ -1354,6 +1354,8 @@ function chipsHtml(o){
 function recCard(o){
   const how=(o.how||[]).map(x=>`<li>${x}</li>`).join("");
   const body=o.summary?`<div style="font-size:13px;margin:2px 0 6px">${o.summary}</div>`:"";
+  // PR 178: what acting on a routine card costs -- tax after this year's losses, plus spread.
+  const cost=(o.cost&&o.cost.total_ils!=null)?`<div class="mk" style="margin:2px 0 6px" title="${esc(o.cost.basis||"")}">Costs about ${ils(o.cost.total_ils)}: tax ${ils(o.cost.tax_ils)}${o.cost.tax_standalone_ils!=null&&o.cost.tax_standalone_ils>o.cost.tax_ils?` (${ils(o.cost.tax_standalone_ils)} before this year's losses)`:""}, spread ${ils(o.cost.spread_ils)} &middot; ${o.cost.pct_of_trade}% of the trade</div>`:"";
   const fullWhy=(o.why&&o.why!==o.summary)?`<div class="why" style="font-size:13px;opacity:.85;margin:4px 0"><b>Why:</b> ${o.why}</div>`:"";
   const impact=o.impact?`<div class="impact" style="font-size:13px;margin:6px 0;padding:6px 8px;border-left:3px solid #3b82f6;background:rgba(59,130,246,.08);border-radius:4px"><b>Impact:</b> ${o.impact}</div>`:"";
   const fund=fundingBlock(o);
@@ -1387,7 +1389,7 @@ function recCard(o){
         ${fullWhy}${impact}${fund}${alts}${how?`<div style="margin:4px 0"><b>How:</b><ol>${how}</ol></div>`:""}${auditAccordion(o)}</details>`
     : "";
   return `<div class="rec"${o.refired_because?' style="border-left:3px solid #60a5fa"':''}><div class="h"><span class="t">${o.title}</span><span class="pill ${o.severity}"${o.priority?` title="Priority ${o.priority.score}: money ${o.priority.money}, time ${o.priority.time}, your rules ${o.priority.rules}${o.priority.quality!=null?`, idea quality ${o.priority.quality}`:""}"`:""}>${o.severity==='CRITICAL'?'Important':o.severity==='HIGH'?'Worth doing':o.severity==='MEDIUM'?'Nice to have':'Minor'}</span></div>
-    ${scopeChip}${body}
+    ${scopeChip}${body}${cost}
     <div class="act">${act}</div>
     ${_ruleCardSlot(o)}
     ${chipsHtml(o)}

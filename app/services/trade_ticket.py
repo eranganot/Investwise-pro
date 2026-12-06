@@ -41,6 +41,12 @@ TICKET_WEEKDAY = 6          # Python's weekday: Monday 0 ... Sunday 6
 TICKET_HOUR = 20            # local, Asia/Jerusalem
 TICKET_OPEN_HOURS = 28      # Sunday 20:00 -> Monday midnight; 168 = always open (gate off)
 COOLDOWN_TRADING_DAYS = 10
+# PR 178 (owner 2026-12-06): routine trading per calendar quarter, in multiples of
+# the book (0 = no budget); and a card family's track record -- held once this
+# many of its decisions are scored at +20 trading days and they lost money.
+TURNOVER_BUDGET_X = 4.0
+TRACK_RECORD_MIN_SCORED = 10
+SPREAD_PCT = 0.05          # estimated round-trip cost of a leg, % of its value
 
 PROTECTIVE = frozenset({"stop_loss", "trailing_stop", "profit_protect", "trend_break",
                         "drawdown_guard"})
@@ -110,10 +116,44 @@ def card_sides(card: dict) -> dict[str, str]:
             side = str(leg.get("side") or leg.get("action") or "buy").lower()
             put(leg["ticker"], "Sell" if side.startswith("sell") else "Buy")
     fund = meta.get("funding") if isinstance(meta.get("funding"), dict) else {}
-    for s in fund.get("sells") or []:
+    for s in (fund.get("sells") or []) + (ap.get("sells") or []):
         if isinstance(s, dict) and s.get("ticker"):
-            put(s["ticker"], "Sell")
+            put(s["ticker"], "Sell")       # a funded buy names what it sells (PR 178)
     return out
+
+
+def card_tax_ils(card: dict) -> float | None:
+    """PURE. The stand-alone tax a card's own preview estimates, or None if it says none."""
+    ap = card.get("apply") if isinstance(card.get("apply"), dict) else {}
+    meta = card.get("meta") if isinstance(card.get("meta"), dict) else {}
+    sells = [x for x in (ap.get("sells") or []) if isinstance(x, dict)]
+    if sells:
+        return round(sum(float(x.get("tax_ils") or 0) for x in sells), 2)
+    for src in (meta.get("plan"), meta.get("funding"), meta):
+        if isinstance(src, dict):
+            for k in ("tax_ils", "rebalance_tax_ils"):
+                if src.get(k) is not None:
+                    return round(float(src[k]), 2)
+    if card.get("tax_ils") is not None:
+        return round(float(card["tax_ils"]), 2)
+    return None
+
+
+def cost_of(card: dict, *, year_gain_ils: float, cgt_rate: float,
+            spread_pct: float = SPREAD_PCT) -> dict | None:
+    """PURE. What a routine card costs to act on: tax read against this year's net
+    gain (`tax_account.marginal_tax`) plus an estimated spread on what it trades."""
+    from app.services.tax_account import marginal_tax
+    size = abs(float(card.get("est_amount") or 0.0))
+    if size <= 0:
+        return None
+    t = card_tax_ils(card)
+    tax = marginal_tax(t, year_gain_ils, cgt_rate) if t is not None else 0.0
+    spread = round(size * float(spread_pct) / 100.0, 2)
+    return {"tax_ils": tax, "tax_standalone_ils": t, "spread_ils": spread,
+            "total_ils": round(tax + spread, 2), "pct_of_trade": round((tax + spread) / size * 100.0, 2),
+            "basis": ("tax after this year's realised losses and gains so far; spread "
+                      f"{spread_pct:g}% of the trade" + ("" if t is not None else "; tax not estimated by the card"))}
 
 
 def trading_days_between(a: date, b: date) -> int:
@@ -157,7 +197,10 @@ def window(now: datetime, *, weekday: int | None = None, hour: int | None = None
 
 def gate(cards: list[dict], *, now: datetime, decisions: list[dict],
          weekday: int | None = None, hour: int | None = None,
-         open_hours: float | None = None, cooldown_days: int | None = None) -> dict:
+         open_hours: float | None = None, cooldown_days: int | None = None,
+         nav: float = 0.0, quarter_turnover_ils: float = 0.0, budget_x: float | None = None,
+         family_records: dict | None = None, min_scored: int | None = None,
+         year_gain_ils: float = 0.0, cgt_rate: float = 0.25) -> dict:
     """PURE. Split Today's cards into the ones shown now and the ones held.
 
     `decisions`: recent routine decisions as {"card_id", "decided_on" (date), "family",
@@ -166,6 +209,10 @@ def gate(cards: list[dict], *, now: datetime, decisions: list[dict],
     `ticket_hold = {"reason", "why", "until"}` and every trading card its `tier`.
     """
     cooldown_days = int(COOLDOWN_TRADING_DAYS if cooldown_days is None else cooldown_days)
+    budget_x = float(TURNOVER_BUDGET_X if budget_x is None else budget_x)
+    min_scored = int(TRACK_RECORD_MIN_SCORED if min_scored is None else min_scored)
+    from app.services.decision_journal import FAMILY_LABELS, family_of
+    over_budget = bool(budget_x > 0 and nav > 0 and quarter_turnover_ils >= budget_x * nav)
     win = window(now, weekday=weekday, hour=hour, open_hours=open_hours)
     today = now.astimezone(TZ).date()
     recent = []
@@ -186,10 +233,28 @@ def gate(cards: list[dict], *, now: datetime, decisions: list[dict],
         if tier == "urgent":
             shown.append(c)
             continue
+        cost = cost_of(c, year_gain_ils=year_gain_ils, cgt_rate=cgt_rate)
+        if cost:
+            c["cost"] = cost
         hold = None
         cid = str(c.get("id") or "")
+        ap = c.get("apply") if isinstance(c.get("apply"), dict) else {}
+        fam = family_of(str(ap.get("kind") or ""), rule_type_of(c) or None)
+        rec = (family_records or {}).get(fam) or {}
+        if int(rec.get("scored") or 0) >= min_scored and float(rec.get("after_tax_ils") or 0.0) < 0:
+            hold = {"reason": "track_record",
+                    "why": (f"{FAMILY_LABELS.get(fam, fam)}: your last {int(rec['scored'])} such decisions, "
+                            f"scored 20 trading days on, lost {abs(float(rec['after_tax_ils'])):,.0f} ILS after tax "
+                            f"against not making them. Accept it here if you still want it."),
+                    "until": None, "family": fam}
+        if hold is None and over_budget:
+            q_end = _quarter_end(now)
+            hold = {"reason": "budget",
+                    "why": (f"Routine trading this quarter is {quarter_turnover_ils:,.0f} ILS, past your budget of "
+                            f"{budget_x:g}x the book ({budget_x * nav:,.0f} ILS). Protective exits still run."),
+                    "until": q_end}
         same = [d for d in recent if cid and d.get("card_id") == cid]
-        if same:
+        if hold is None and same:
             last = max(d["decided_on"] for d in same)
             hold = {"reason": "cooldown",
                     "why": f"You accepted this card on {last.isoformat()}; it rests "
@@ -221,7 +286,36 @@ def gate(cards: list[dict], *, now: datetime, decisions: list[dict],
             held.append(c)
         else:
             shown.append(c)
-    return {"shown": shown, "held": held, "window": win}
+    return {"shown": shown, "held": held, "window": win,
+            "budget": {"quarter_turnover_ils": round(float(quarter_turnover_ils or 0.0), 2),
+                       "budget_ils": round(budget_x * float(nav or 0.0), 2) if budget_x > 0 else None,
+                       "over": over_budget}}
+
+
+def _quarter_start(now: datetime) -> date:
+    d = now.astimezone(TZ).date()
+    return date(d.year, 3 * ((d.month - 1) // 3) + 1, 1)
+
+
+def _quarter_end(now: datetime) -> str:
+    s = _quarter_start(now)
+    m = s.month + 3
+    nxt = date(s.year + (m > 12), m - 12 if m > 12 else m, 1)
+    return nxt.isoformat()
+
+
+def family_records(rows: list, *, horizon: str = "h20") -> dict:
+    """PURE. Per family: how many decisions are scored at `horizon`, and their summed
+    after-tax result. `rows`: Decision-like (family, scores)."""
+    out: dict[str, dict] = {}
+    for r in rows:
+        s = (getattr(r, "scores", None) or {}).get(horizon)
+        if not s:
+            continue
+        f = out.setdefault(getattr(r, "family", "") or "other", {"scored": 0, "after_tax_ils": 0.0})
+        f["scored"] += 1
+        f["after_tax_ils"] = round(f["after_tax_ils"] + float(s.get("after_tax_ils") or 0.0), 2)
+    return out
 
 
 async def recent_decisions(session, user, *, days: int = 21) -> list[dict]:
@@ -244,16 +338,35 @@ async def recent_decisions(session, user, *, days: int = 21) -> list[dict]:
     return out
 
 
-async def apply_gate(session, user, cards: list[dict], *, now: datetime | None = None) -> dict:
+async def apply_gate(session, user, cards: list[dict], *, now: datetime | None = None,
+                     nav: float = 0.0) -> dict:
     """The gate with the user's settings and journal. Never raises: on failure every
     card is shown, as before this PR, and the reason is returned."""
     try:
+        from sqlalchemy import select
+
+        from app.core.config import get_settings
+        from app.models.tables import Decision
+        from app.services.tax_account import year_net_gain
+        now = now or datetime.now(timezone.utc)
         decisions = await recent_decisions(session, user)
-        return gate(cards, now=now or datetime.now(timezone.utc), decisions=decisions,
+        rows = (await session.execute(select(Decision).where(
+            Decision.subject == getattr(user, "email", None)))).scalars().all()
+        q0 = _quarter_start(now)
+        quarter = sum(float(x.get("value_ils") or 0.0) for r in rows
+                      if r.family != "exit" and r.decided_at and r.decided_at.astimezone(TZ).date() >= q0
+                      for x in (r.legs or []))
+        return gate(cards, now=now, decisions=decisions,
                     weekday=int(_setting("ticket_weekday", TICKET_WEEKDAY)),
                     hour=int(_setting("ticket_hour", TICKET_HOUR)),
                     open_hours=float(_setting("ticket_open_hours", TICKET_OPEN_HOURS)),
-                    cooldown_days=int(_setting("cooldown_trading_days", COOLDOWN_TRADING_DAYS)))
+                    cooldown_days=int(_setting("cooldown_trading_days", COOLDOWN_TRADING_DAYS)),
+                    nav=float(nav or 0.0), quarter_turnover_ils=quarter,
+                    budget_x=float(_setting("turnover_budget_x", TURNOVER_BUDGET_X)),
+                    family_records=family_records(rows),
+                    min_scored=int(_setting("track_record_min_scored", TRACK_RECORD_MIN_SCORED)),
+                    year_gain_ils=await year_net_gain(session, user),
+                    cgt_rate=float(get_settings().cgt_rate))
     except Exception as exc:  # noqa: BLE001 -- a gate failure must not hide cards
         return {"shown": cards, "held": [], "window": None, "error": str(exc)}
 

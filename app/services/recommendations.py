@@ -3443,10 +3443,10 @@ async def build_recommendations(session: AsyncSession, user: User,
     # PR 177 (D158): urgent trades now, routine ones on the weekly ticket, and no
     # routine card reverses one accepted in the last N trading days.
     from app.services import trade_ticket as _tt
-    _gate = await _tt.apply_gate(session, user, recs)
+    _gate = await _tt.apply_gate(session, user, recs, nav=float(snap.get("nav") or 0.0))
     recs = _gate["shown"]
     ticket = {"window": _gate.get("window"), "held": _gate.get("held") or [],
-              "error": _gate.get("error")}
+              "budget": _gate.get("budget"), "error": _gate.get("error")}
     try:
         _hu_gone = await _hu.dismissed(session, user)
     except Exception:  # noqa: BLE001 -- a store hiccup shows them, never hides cards

@@ -91,10 +91,15 @@ def _ticket_open_always():
     part-way through (test_a_take_profit_sale_keeps_the_sleeve), which would
     silently re-close the gate for the rest of that test."""
     from app.services import trade_ticket
-    saved = (trade_ticket.TICKET_OPEN_HOURS, trade_ticket.COOLDOWN_TRADING_DAYS)
-    trade_ticket.TICKET_OPEN_HOURS, trade_ticket.COOLDOWN_TRADING_DAYS = 168, 0
+    names = ("TICKET_OPEN_HOURS", "COOLDOWN_TRADING_DAYS", "TURNOVER_BUDGET_X", "TRACK_RECORD_MIN_SCORED")
+    saved = {n: getattr(trade_ticket, n) for n in names}
+    # PR 178: no turnover budget and no track-record hold either -- a shared test
+    # database accumulates decisions across tests.
+    for n, v in zip(names, (168, 0, 0.0, 10**9)):
+        setattr(trade_ticket, n, v)
     yield
-    trade_ticket.TICKET_OPEN_HOURS, trade_ticket.COOLDOWN_TRADING_DAYS = saved
+    for n, v in saved.items():
+        setattr(trade_ticket, n, v)
 
 
 @pytest_asyncio.fixture(autouse=True)

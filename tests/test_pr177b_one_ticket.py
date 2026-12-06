@@ -43,8 +43,9 @@ def _seed(c):
 def _inject(monkeypatch, cards):
     real = tt.apply_gate
 
-    async def _gate(session, user, shown, now=None):
-        return await real(session, user, shown + [dict(c, apply=dict(c["apply"])) for c in cards], now=now)
+    async def _gate(session, user, shown, now=None, nav=0.0):
+        return await real(session, user, shown + [dict(c, apply=dict(c["apply"])) for c in cards], now=now,
+                          nav=nav)
 
     monkeypatch.setattr(tt, "apply_gate", _gate)
 

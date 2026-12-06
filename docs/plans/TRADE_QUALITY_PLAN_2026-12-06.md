@@ -2,7 +2,8 @@
 
 **Status:** approved by the owner 2026-12-06, defaults included (D155). Active plan. Done: PR 175 (D154), PR 176.0-176.2
 (tax offset D156, decision journal D157), PR 177 (weekly ticket + cooldown, D158), PR 177b (one Accept for the
-ticket; true netting deferred until the journal shows it matters). Next: PR 178.
+ticket; true netting deferred until the journal shows it matters), PR 178 (cost line, turnover budget, family
+track record in place of the 2x-cost test, bands at the tuner's width; D159). Next: PR 179.
 Review doc (charts, evidence): https://claude.ai/artifact/8HQP6nWgnmgPURhbBWK2Qj
 How to work (gate, smokes, shipping): `EXECUTION_PLAN_2026-10-23_after-review.md` §0-§1, unchanged.
 Each PR is live and its smoke PASS before the next starts.
@@ -42,6 +43,9 @@ fewer, calmer decisions. Cadence: daily for urgent, weekly for the rest. A phase
 4. **PR 178 Cost-aware legs and a turnover budget.** Each routine leg shows benefit vs cost (tax + 0.05% spread); a
    leg under 2x its cost is dropped with a line saying why. Turnover budget 4x NAV a quarter; past it only urgent and
    plan-mandated legs. Bands arm at the tuner's width (C45).
+   *Shipped with one change (owner, 2026-12-06): the "under 2x its cost" test became the family track record --
+   a card type whose last 10+ scored decisions lost money after tax at +20 trading days waits, with that record shown.
+   The budget holds every routine card; protective exits still run.*
 5. **PR 179 Plan changes with a record and a cost.** Plan versions stored and scored (PR 176). "Change plan" shows the
    switching cost and the current plan's record before Accept. 30 days minimum between reshapes (one-tap override,
    logged). The switch goes through the ticket, over two tickets past 20% turnover. Stop widths change only with a plan

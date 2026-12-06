@@ -77,6 +77,28 @@ def _band_default() -> float:
     from app.services import thresholds
     return float(thresholds.get("rebalance_band_pts", DEFAULTS["rebalance_band"]))
 
+def month_drift_pts(target_pct: float, vol_pct: float) -> float:
+    """How far a holding's weight drifts in a normal month, in points of the book."""
+    return float(target_pct) * float(vol_pct) / 100.0 * math.sqrt(21 / 252)
+
+
+def band_width_for(target_pct: float, vol_pct: float | None, level: float | None = None) -> float:
+    """PR 178 (C45): THE width of a rebalance band for one holding, used both when a
+    band is armed and by the tuner, so arming one is never followed by a card to
+    retune it. Narrower than a month's drift (x0.75) trades on noise -> widen to the
+    drift; wider than half the target lets it drift past half its size -> a quarter
+    of the target. Otherwise `level` (default: the setting) stands."""
+    L = float(level if level is not None else _band_default())
+    t = float(target_pct or 0)
+    if vol_pct and t > 0:
+        noise = month_drift_pts(t, float(vol_pct))
+        if L < 0.75 * noise:
+            return float(max(3, math.ceil(noise)))
+    if t > 0 and L > max(3.0, t / 2.0):
+        return float(max(1, round(t / 4.0)))
+    return L
+
+
 _SIG_WORDS = {"long": "50-day average fell below its 200-day",
               "short": "20-day average fell below its 50-day"}
 
@@ -635,14 +657,14 @@ def _tune_card(rule, pos) -> dict | None:
     new, params, why = None, None, None
     if rt == "rebalance_band" and vol and pos.get("plan_target_pct"):
         t = float(pos["plan_target_pct"])
-        noise = t * float(vol) / 100.0 * math.sqrt(21 / 252)   # one month of drift, in points
+        noise = month_drift_pts(t, float(vol))
         if L < 0.75 * noise:
-            new = float(max(3, math.ceil(noise)))
+            new = band_width_for(t, float(vol), L)
             why = (f"{tk} moves about {vol:.0f}% a year, so its weight drifts ~{noise:.1f} points "
                    f"in a normal month around your {t:.1f}% target. A ±{L:g} band would trade it "
                    f"back and forth; ±{new:g} trades only on a real move.")
         elif L > max(3.0, t / 2.0):
-            new = float(max(1, round(t / 4.0)))
+            new = band_width_for(t, float(vol), L)
             why = (f"A ±{L:g} band on a {t:.1f}% target lets {tk} drift more than half its size "
                    f"before anything happens; ±{new:g} keeps it close to the plan.")
     elif rt == "profit_protect" and vol:

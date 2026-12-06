@@ -1,6 +1,6 @@
 # InvestWise Pro — Status
 
-_Last updated: 2026-12-06 by Claude (PR 177b: one Accept for the weekly ticket; PR 177: urgent now, routine on a weekly ticket, D158; PR 176.3: one accept, one rebuilt decision; PR 176.2: the decision journal and "Did it work?", D157; PR 176.1: losses offset gains in the tax year, D156; PR 176.0: migration 0031 alone; PR 175: the account chart's SPY line is in shekels, D154; the trade-quality plan, D155). Last product PR: **177b**. **Active plan:** [`docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md`](docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md) (PR 175-180; next PR 176). How to work: [`docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md`](docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md) §0-§1. Sleeve plan [`docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md`](docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md): **complete** (PR 131-136b); follow-ups in BACKLOG P14-P19, O6, V3, C15-C17. 2026-10-22 review: PR 139-148 plan in the review doc. Gate until GitHub Actions minutes reset on 2026-11-01: full suite on local SQLite and local Postgres (Python 3.12), ruff on app and tests, and the PR's smoke against a locally served build; then the same smoke on production after deploy._
+_Last updated: 2026-12-06 by Claude (PR 178: what a trade costs, a quarterly turnover budget, the family track record, bands at the tuner's width, D159; PR 177b: one Accept for the weekly ticket; PR 177: urgent now, routine on a weekly ticket, D158; PR 176.3: one accept, one rebuilt decision; PR 176.2: the decision journal and "Did it work?", D157; PR 176.1: losses offset gains in the tax year, D156; PR 176.0: migration 0031 alone; PR 175: the account chart's SPY line is in shekels, D154; the trade-quality plan, D155). Last product PR: **177b**. **Active plan:** [`docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md`](docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md) (PR 175-180; next PR 176). How to work: [`docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md`](docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md) §0-§1. Sleeve plan [`docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md`](docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md): **complete** (PR 131-136b); follow-ups in BACKLOG P14-P19, O6, V3, C15-C17. 2026-10-22 review: PR 139-148 plan in the review doc. Gate until GitHub Actions minutes reset on 2026-11-01: full suite on local SQLite and local Postgres (Python 3.12), ruff on app and tests, and the PR's smoke against a locally served build; then the same smoke on production after deploy._
 
 **What this file is:** the changelog. Newest first, one `## PR NN — …` entry per shipped PR, covering what changed, why,
 how it was verified (tests, smoke result with SHA, QA), and what is still broken on purpose. Add an entry every time you ship.
@@ -37,6 +37,42 @@ how it was verified (tests, smoke result with SHA, QA), and what is still broken
   - Rotate the GitHub PAT and the Railway token.
 
 ---
+
+## PR 178 -- What a trade costs, a quarterly turnover budget, and a card type's track record (D159)
+
+**Owner, 2026-12-06:** "contniue"; for this PR, the benefit test is the **family track record** and every routine
+card gets a **cost line** (both recommended). The turnover budget (4x the book a quarter) is the approved plan's.
+
+**What it does** (`trade_ticket.gate`, run on Today after the heads-up split, as in PR 177):
+- **Cost line.** Every routine card that trades an amount carries `cost = {tax_ils, tax_standalone_ils, spread_ils,
+  total_ils, pct_of_trade, basis}`. Tax is the card's own estimate read against this year's net realised gain
+  (`tax_account.year_net_gain` + `marginal_tax`: a gain that this year's losses absorb costs nothing); spread is 0.05%
+  of the trade. Today shows "Costs about X: tax Y (Z before this year's losses), spread W, n% of the trade".
+- **Track record.** A routine card whose family has >= 10 decisions scored at +20 trading days, and lost money after
+  tax against not making them (`decision_journal` scores, PR 176.2), is held with that record as its reason. It is
+  still listed under "Waiting" and still acceptable: the owner decides, with the record in front of him.
+- **Turnover budget.** Routine (non-exit) decisions since the quarter began are summed; at 4x the book, routine cards
+  wait for the next quarter (`until` = its first day). Protective exits never count and never wait.
+  `/recommendations` serves `ticket.budget = {quarter_turnover_ils, budget_ils, over}`.
+- **C45 closed.** A rebalance band is offered at the width the tuner would pick (`advanced_rules.band_width_for`, one
+  function for both), so arming QQQ at +-3 is no longer followed by "tune it to +-5".
+- Settings: `turnover_budget_x` (0 = off), `track_record_min_scored` (42 settings). `sw.js` iw-v82.
+
+**Not in this PR, said plainly.** The plan's "drop a leg under 2x its cost" became the track record (owner's choice):
+there is no per-card benefit forecast to compare against, because that forecast is the number the cards already
+overstate. Plan-mandated legs are not exempted from the budget (no card says it is plan-mandated except the
+plan-change cards, PR 179's subject).
+
+**Tests.** `test_pr178_cost_and_budget.py` (11): tax after this year's losses (a gain inside them costs 0), the cost
+total, a losing family held only past 10 scored, a winning one passing, the budget holding routine and never a
+stop, the quarter boundary, the payload, and C45 (a band armed at `band_width_for` gets no tune card on five
+target/vol pairs; the width widens for a volatile holding and narrows for a small target). The suite runs with the
+budget off and the track record out of reach (`conftest._ticket_open_always`). Changed on purpose: the settings count
+(40 -> 42); `test_pr177b` gate stubs take `nav`.
+Gate: full suite on local Postgres 16 (Python 3.13) in four shards: 3,208 passed, 1 failed -- the Python-3.13-only
+`test_the_two_cards_are_gone_from_the_source` (fails on HEAD too; CI runs 3.12). ruff 0.15.22 (the pinned one) clean.
+
+**Smoke.** `scripts/smoke/smoke-pr178-cost-and-budget.ps1` (read-only GETs): pending.
 
 ## PR 177b -- The open weekly ticket is accepted in one action
 

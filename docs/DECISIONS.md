@@ -224,6 +224,17 @@
   must fail on HEAD. Validate the instrument before believing the number.
 - **D36 · 2026-10-07 (PR 104c.1) · `conftest.py` fails the run on any unregistered skip; caches have TTL settings tests can zero.**
 - **D37 · 2026-10-05 (PR 94) · CI cancels duplicate runs for the same SHA.**
+- **D159 · 2026-12-06 (PR 178) · A routine card shows its cost; a losing family and an over-budget quarter wait.**
+  Owner 2026-12-06 (PR 178 choices): the benefit test is the FAMILY TRACK RECORD, not a per-card forecast: a routine
+  card whose family (`decision_journal.family_of`) has at least 10 decisions scored at +20 trading days and lost money
+  after tax against not making them is held with that record as the reason, and stays acceptable. Every routine card
+  that trades an amount carries `cost` = tax read against this year's net realised gain (`tax_account.marginal_tax`:
+  a gain inside this year's losses costs nothing) + an estimated 0.05% spread, shown on the card. Routine turnover is
+  budgeted at 4x the book a quarter (sum of non-exit decisions since the quarter began); past it, routine cards wait
+  for the next quarter and protective exits still run. Settings: `turnover_budget_x` (0 = off),
+  `track_record_min_scored`. The plan's "drop a leg under 2x its cost" is replaced by the track record (the owner's
+  choice: a forecast of benefit is the number the cards already overstate). A rebalance band is armed at the width the
+  tuner would choose (`advanced_rules.band_width_for`, C45). → PR 178
 - **D158 · 2026-12-06 (PR 177) · Urgent trades now; routine trades on one weekly ticket, with a rest after each.**
   Owner 2026-12-06: "daily and weekly, depends on the urgency"; defaults approved with D155. URGENT = a protective exit
   (stop-loss, trailing stop, profit-protect, trend break), the drawdown guard, a full sale a stop asked for

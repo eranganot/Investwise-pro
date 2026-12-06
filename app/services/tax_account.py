@@ -54,6 +54,36 @@ def settle_amount(legs: list[dict], cgt_rate: float, settled_before: float = 0.0
             "charged_ils": round(charged, 2), "settle_ils": round(owed - charged, 2)}
 
 
+async def year_net_gain(session, user, *, now: datetime | None = None) -> float:
+    """This calendar year's net realised gain so far (PR 178: a card's tax is read
+    against it -- in a year that is net down, a gain costs less tax, or none)."""
+    from sqlalchemy import select
+
+    from app.core.config import get_settings
+    from app.models.tables import Transaction
+    from app.services import ledger_service as ledger
+    now = now or datetime.now(timezone.utc)
+    start = datetime(now.year, 1, 1, tzinfo=timezone.utc)
+    rows = (await session.execute(
+        select(Transaction).where(Transaction.subject == getattr(user, "email", None),
+                                  Transaction.executed_at >= start,
+                                  Transaction.txn_type == ledger.SELL))).scalars().all()
+    legs = [{"tax_ils": float(r.tax_ils or 0), "gain_ils": (None if r.gain_ils is None else float(r.gain_ils))}
+            for r in rows]
+    return settle_amount(legs, float(get_settings().cgt_rate))["net_gain_ils"]
+
+
+def marginal_tax(card_tax_ils: float, year_gain_ils: float, cgt_rate: float) -> float:
+    """PURE. What a sale whose stand-alone tax is `card_tax_ils` adds to the year's
+    tax, given the year's net gain so far. A loss year absorbs gains first."""
+    rate = float(cgt_rate or 0.0)
+    if rate <= 0 or card_tax_ils <= 0:
+        return 0.0
+    gain = float(card_tax_ils) / rate
+    g = float(year_gain_ils or 0.0)
+    return round(rate * (max(0.0, g + gain) - max(0.0, g)), 2)
+
+
 async def settle(session, user, *, now: datetime | None = None) -> dict:
     """Settle this calendar year's tax for `user`: refund or charge the difference.
 

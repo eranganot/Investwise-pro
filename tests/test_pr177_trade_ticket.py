@@ -142,8 +142,8 @@ async def test_a_held_card_is_listed_and_can_still_be_accepted(own_session, monk
                                                          "closes_at": "x", "next_opens_at": "2026-12-13T20:00:00+02:00"})
     real = tt.apply_gate
 
-    async def _gate(session, user, cards, now=None):
-        return await real(session, user, cards + [dict(held)], now=now)
+    async def _gate(session, user, cards, now=None, nav=0.0):
+        return await real(session, user, cards + [dict(held)], now=now, nav=nav)
 
     monkeypatch.setattr(tt, "apply_gate", _gate)
     logging.disable(logging.CRITICAL)
