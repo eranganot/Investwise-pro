@@ -80,7 +80,10 @@ high). Done through the API with the agent key; the rule history shows "Paused b
 at 16:34:42 UTC -- both were this session: the edit itself re-arms a rule (`update_rule`), so the first toggle paused
 it and a second one resumed it.
 
-**Smoke.** `scripts/smoke/smoke-pr177-trade-ticket.ps1`. After deploy: pending (recorded in the follow-up).
+**Smoke.** `scripts/smoke/smoke-pr177-trade-ticket.ps1`. **Production `ef1505d`: PASS 9/0/1** (Sunday 18:40 Israel): the
+ticket block serves (closed; next opens 2026-12-06 20:00); nothing held (SKIP -- Today had no trading card); closed
+means no routine card shown; the settings and the 300 ILS / 1.5% minimum read on /plan; nothing degraded; the
+scorecard (192 decisions) and the SPY line in shekels unchanged.
 
 ## PR 176.3 -- The ledger rebuild makes one decision per accept, not per card id
 
