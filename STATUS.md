@@ -67,7 +67,9 @@ PR's first smoke draft (fixed, 3 passed). ruff clean.
 
 **Smoke.** `scripts/smoke/smoke-pr177b-one-ticket.ps1` (read-only: a GET to the POST route -- 405 means it exists,
 404 that it does not; nothing is POSTed, since an open ticket would trade. `test_pr145_the_smokes_are_read_only` caught
-the first draft, which POSTed without a key). After deploy: pending (recorded in the follow-up).
+the first draft, which POSTed without a key). **Production `34d3922`: PASS 7/0/0**
+(Sunday 19:17 Israel: the route answers 405 to a GET; the ticket closed, nothing routine on Today; the single-card
+Accept route unchanged; nothing degraded; scorecard 192 decisions).
 
 ## PR 177 -- Urgent trades now, routine ones on one weekly ticket (D158)
 
