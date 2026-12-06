@@ -56,7 +56,10 @@ decisions; a v1 rebuild is replaced (one merged row -> two) and a live decision 
 Gate: full suite on local Postgres 16 (Python 3.13) in four shards: 3,179 passed, 1 failed -- the Python-3.13-only
 `test_the_two_cards_are_gone_from_the_source` (fails on HEAD too). ruff clean.
 
-**Smoke.** `scripts/smoke/smoke-pr176-3-one-accept-one-decision.ps1`. After deploy: pending (recorded in the follow-up).
+**Smoke.** `scripts/smoke/smoke-pr176-3-one-accept-one-decision.ps1`. **Production `782bddc`: PASS 6/0/0**: rec_f6f017 is
+24 decisions (it was accepted 24 times since 10-23, 1-9 legs each), turnover unchanged at 665,598 ILS; 192 decisions
+(realign 65, band 54, sleeve 33, cash 20, exit 13, idea 6, plan 1); oldest 2026-10-23; Today not degraded.
+Scores arrive with the first `decision_scores` run (22:40 UTC).
 
 ## PR 176.2 -- The decision journal and "Did it work?" (D157)
 
