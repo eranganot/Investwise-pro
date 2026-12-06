@@ -224,6 +224,13 @@
   must fail on HEAD. Validate the instrument before believing the number.
 - **D36 · 2026-10-07 (PR 104c.1) · `conftest.py` fails the run on any unregistered skip; caches have TTL settings tests can zero.**
 - **D37 · 2026-10-05 (PR 94) · CI cancels duplicate runs for the same SHA.**
+- **D157 · 2026-12-06 (PR 176.2) · Every accepted trade is a decision, scored against not making it.** One `decisions`
+  row per Accept that traded (card, family, plan fingerprint, legs). Families: exit, band, realign, sleeve, cash, idea,
+  plan, other (`decision_journal.family_of`; a trim is an exit unless a band or cap rule made it). Score at +5/+20/+60
+  trading days: sum over legs of side x value x (P_ils(t+h)/P_ils(t0) - 1), buys +, sells -, prices in shekels; after
+  tax = effect - the tax the decision paid; SPY in shekels over the same days is the yardstick. Nightly job 22:40 UTC.
+  Backfill from the ledger from 2026-10-23 (one decision per card note, else per source and minute), run once on the
+  first read. Plan > Did it work? shows it. → PR 176.2
 - **D156 · 2026-12-06 (PR 176.1) · Realised losses offset realised gains within the calendar year.** Owner, 2026-12-06:
   "the model should offset gains and losses" (BACKLOG T1). Each sale still pays CGT on its own gain when it happens (card
   estimates are unchanged), and every Sell leg keeps its signed gain (`transactions.gain_ils`). After any accept that

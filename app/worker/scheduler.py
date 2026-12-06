@@ -296,6 +296,19 @@ def start_scheduler() -> None:
     except Exception:  # noqa: BLE001
         logger.warning("NAV snapshot job not scheduled.", exc_info=False)
 
+    # PR 176.2: the decision journal. Rebuilds decisions from the ledger once,
+    # then scores each at +5/+20/+60 trading days against not making it. After
+    # the NAV snapshot (22:10) and the US close; idempotent, so a misfire just
+    # waits for tomorrow.
+    try:
+        from app.services.decision_journal import run_decision_scores_blocking
+        _scheduler.add_job(_guarded("decision_scores", run_decision_scores_blocking),
+                           "cron", hour=22, minute=40, id="decision_scores",
+                           misfire_grace_time=43200)
+        logger.info("Decision scores scheduled (22:40 daily).")
+    except Exception:  # noqa: BLE001
+        logger.warning("Decision scores job not scheduled.", exc_info=False)
+
     try:
         from app.services.backtest_service import run_backtest_refresh_blocking
         _scheduler.add_job(_guarded("backtest_refresh", run_backtest_refresh_blocking),

@@ -451,6 +451,7 @@
       <button data-p="goal" role="tab" onclick="planTab('goal')">Goal</button>
       <button data-p="mix" role="tab" onclick="planTab('mix')">My mix</button>
       <button data-p="explore" role="tab" onclick="planTab('explore')">Explore</button>
+      <button data-p="work" role="tab" onclick="planTab('work')">Did it work?</button>
     </div>
     <div class="card hide" id="stratOut" style="margin-bottom:8px"></div>
     <div id="plan-goal">
@@ -461,6 +462,9 @@
     <div id="plan-mix" class="hide">
       <div id="mixBox"><div class="card muted">Loading…</div></div>
       <div id="protBox"></div>
+    </div>
+    <div id="plan-work" class="hide">
+      <div class="card" id="workBox"><div class="muted">Loading your decisions…</div></div>
     </div>
     <div id="plan-explore" class="hide">
       <div class="card" id="stratBox"><div class="muted">Loading strategies…</div></div>
@@ -3158,13 +3162,37 @@ let PLANTAB=(()=>{try{return localStorage.getItem("iw_plantab")||"goal";}catch(e
 let MYMIX=null;
 function planTab(t){
   PLANTAB=t; try{localStorage.setItem("iw_plantab",t);}catch(e){}
-  for(const k of ["goal","mix","explore"]) $("plan-"+k).classList.toggle("hide",k!==t);
+  for(const k of ["goal","mix","explore","work"]) $("plan-"+k).classList.toggle("hide",k!==t);
   document.querySelectorAll("#planSeg button").forEach(b=>{const on=b.dataset.p===t;
     b.classList.toggle("on",on); b.setAttribute("aria-selected",on?"true":"false");});
+  if(t==="work") loadDecisions();
+}
+// PR 176.2: "Did it work?" -- every accepted card, scored against not making it.
+async function loadDecisions(){
+  const box=$("workBox"); if(!box)return;
+  let j=null;
+  try{ j=await fetch("/api/v1/decisions/scorecard?days=90").then(x=>x.json()); }catch(e){}
+  if(!j||!j.families){ box.innerHTML=`<div class="muted">Could not read your decisions.</div>`; return; }
+  if(!j.families.length){ box.innerHTML=`<div class="muted">No accepted trades in the last ${j.days} days yet.</div>`; return; }
+  const ils=v=>(v<0?"-":"")+"\u20aa"+Math.abs(Math.round(v)).toLocaleString();
+  const cell=(h)=>h&&h.scored?`<b class="${h.after_tax_ils>=0?'ok':'bad'}">${h.after_tax_ils>=0?"+":""}${ils(h.after_tax_ils)}</b><div class="mk">${h.scored} scored</div>`:`<span class="mk">not yet</span>`;
+  const rows=j.families.map(f=>`<tr><td>${f.label}</td><td style="text-align:right">${f.count}</td>
+    <td style="text-align:right">${ils(f.turnover_ils)}</td><td style="text-align:right">${ils(f.tax_ils)}</td>
+    <td style="text-align:right">${cell(f.h5)}</td><td style="text-align:right">${cell(f.h20)}</td><td style="text-align:right">${cell(f.h60)}</td></tr>`).join("");
+  const item=d=>`<li>${d.decided_on} &middot; ${d.title&&!d.title.startsWith("(")?d.title:(d.kind+" "+d.tickers.join(", "))}
+    <b class="${d.after_tax_ils>=0?'ok':'bad'}">${d.after_tax_ils>=0?"+":""}${ils(d.after_tax_ils)}</b> <span class="mk">to ${d.horizon}</span></li>`;
+  box.innerHTML=`<b>Did it work?</b> <span class="mk">&middot; last ${j.days} days &middot; ${j.total.count} decisions, ${ils(j.total.turnover_ils)} traded, ${ils(j.total.tax_ils)} tax</span>
+    <div class="mk" style="margin:4px 0 8px">${j.basis}</div>
+    <div style="overflow-x:auto"><table style="width:100%;font-size:13px;border-collapse:collapse">
+    <thead><tr><th style="text-align:left">Family</th><th>Decisions</th><th>Traded</th><th>Tax</th><th>+5 days</th><th>+20 days</th><th>+60 days</th></tr></thead>
+    <tbody>${rows}</tbody></table></div>`+
+    (j.best.length?`<div style="margin-top:10px"><b>Best</b><ul style="margin:4px 0 0 18px">${j.best.map(item).join("")}</ul></div>`:"")+
+    (j.worst.length?`<div style="margin-top:8px"><b>Worst</b><ul style="margin:4px 0 0 18px">${j.worst.map(item).join("")}</ul></div>`:"");
 }
 function _reloadView(){
   HMAP={};
-  if(!$("view-plan").classList.contains("hide")){loadStrategies();loadPlan();loadPlanExtras();}
+  if(!$("view-plan").classList.contains("hide")){loadStrategies();loadPlan();loadPlanExtras();
+    if(PLANTAB==="work")loadDecisions();}
   else loadToday();
 }
 const _MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];

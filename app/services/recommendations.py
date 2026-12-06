@@ -6884,6 +6884,7 @@ async def apply_recommendation(session: AsyncSession, user: User, rec_id: str,
                 session, user, _k2, rec_id, shares_before, ledger_before)
             out.update(await _conservation_report(
                 session, user, _k2, rec_id, nav_before, book_before, out))
+            await _journal(session, user, rec, spec, _k2, rec_id, out)
         return out
 
     if kind == "trim":
@@ -7144,7 +7145,24 @@ async def apply_recommendation(session: AsyncSession, user: User, rec_id: str,
         session, user, kind, rec_id, shares_before, ledger_before)
     conservation = await _conservation_report(
         session, user, kind, rec_id, nav_before, book_before, detail)
+    await _journal(session, user, rec, spec, kind, rec_id, detail)
     return {"applied": kind, "title": rec["title"], **detail, **conservation}
+
+
+async def _journal(session, user, rec: dict, spec: dict, kind: str, rec_id: str,
+                   detail: dict) -> None:
+    """PR 176.2: one decision-journal row per Accept that traded. Never raises."""
+    from app.services import decision_journal as dj
+    try:
+        row = await dj.record(
+            session, user, card_id=rec_id, kind=kind, title=str(rec.get("title") or ""),
+            reason=str(rec.get("action") or rec.get("line") or rec.get("why") or ""),
+            rule_type=(spec or {}).get("rule_type"), detail=detail)
+        if row is not None:
+            await session.commit()
+            detail["decision_id"] = str(row.id)
+    except Exception as exc:  # noqa: BLE001 -- the journal must not cost a trade
+        logger.warning("decision journal: %s (%s): %s", kind, rec_id, exc)
 
 
 async def _ledger_net(session, user) -> dict[str, float]:

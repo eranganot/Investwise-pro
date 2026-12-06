@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.api.routes import (
     adversary as adversary_routes, assistant, auth, commodities, gfinance, google_auth, health,
-    intake, market, push, rules, strategy, observability, plan, recommendations, war_room, whatif,
+    decisions, intake, market, push, rules, strategy, observability, plan, recommendations, war_room, whatif,
     workflows,
 )
 from app.core.config import get_settings
@@ -330,6 +330,7 @@ def create_app() -> FastAPI:
     app.include_router(push.router)
     app.include_router(gfinance.router)
     app.include_router(rules.router)
+    app.include_router(decisions.router)
 
     # Legacy /dashboard consolidated into /app (Phase G): keep a redirect for old links.
     from fastapi.responses import RedirectResponse
