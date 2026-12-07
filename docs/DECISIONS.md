@@ -224,6 +224,16 @@
   must fail on HEAD. Validate the instrument before believing the number.
 - **D36 · 2026-10-07 (PR 104c.1) · `conftest.py` fails the run on any unregistered skip; caches have TTL settings tests can zero.**
 - **D37 · 2026-10-05 (PR 94) · CI cancels duplicate runs for the same SHA.**
+- **D160 · 2026-12-07 (PR 179) · A plan version is a change to the plan's intent, recorded by the path that made it.**
+  Intent = the core, the sleeves and their sizes, the objective, the cash target, the leveraged ceiling and the
+  commodities carve-out: what `book_target` composes the target from by choice. NOT a version: a sleeve's own signal
+  moving its target (the nightly `strategy_signals` job -- that is the sleeve you chose doing its job), stop widths
+  (PR 179.2 gives them their own cadence), and card thresholds. Stored in a table of its own (`plan_versions`,
+  migration 0032, alone per D17), not in `plan_applications`, whose `last_accepted` reads the newest row whatever
+  its action. A row is written only when the intent's fingerprint changes; a change the writing path did not report
+  is still caught and recorded as `observed`. The 30-day minimum between versions has a one-tap override, logged on
+  the row (owner-approved plan, 2026-12-06). Owner, 2026-12-07: the SMH stop is off by his choice; the turnover
+  budget counts the whole quarter. → PR 179.0-179.2
 - **D159 · 2026-12-06 (PR 178) · A routine card shows its cost; a losing family and an over-budget quarter wait.**
   Owner 2026-12-06 (PR 178 choices): the benefit test is the FAMILY TRACK RECORD, not a per-card forecast: a routine
   card whose family (`decision_journal.family_of`) has at least 10 decisions scored at +20 trading days and lost money
