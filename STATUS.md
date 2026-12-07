@@ -1,6 +1,6 @@
 # InvestWise Pro — Status
 
-_Last updated: 2026-11-30 by Claude (PR 169: an unfunded sleeve keeps its cap; C45 opened. PR 168 before it). Last product PR: **169**. **Active plan:** [`docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md`](docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md) (start a new session there). Sleeve plan [`docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md`](docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md): **complete** (PR 131-136b); follow-ups in BACKLOG P14-P19, O6, V3, C15-C17. 2026-10-22 review: PR 139-148 plan in the review doc. Gate until GitHub Actions minutes reset on 2026-11-01: full suite on local SQLite and local Postgres (Python 3.12), ruff on app and tests, and the PR's smoke against a locally served build; then the same smoke on production after deploy._
+_Last updated: 2026-12-06 by Claude (PR 178: what a trade costs, a quarterly turnover budget, the family track record, bands at the tuner's width, D159; PR 177b: one Accept for the weekly ticket; PR 177: urgent now, routine on a weekly ticket, D158; PR 176.3: one accept, one rebuilt decision; PR 176.2: the decision journal and "Did it work?", D157; PR 176.1: losses offset gains in the tax year, D156; PR 176.0: migration 0031 alone; PR 175: the account chart's SPY line is in shekels, D154; the trade-quality plan, D155). Last product PR: **177b**. **Active plan:** [`docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md`](docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md) (PR 175-180; next PR 176). How to work: [`docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md`](docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md) §0-§1. Sleeve plan [`docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md`](docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md): **complete** (PR 131-136b); follow-ups in BACKLOG P14-P19, O6, V3, C15-C17. 2026-10-22 review: PR 139-148 plan in the review doc. Gate until GitHub Actions minutes reset on 2026-11-01: full suite on local SQLite and local Postgres (Python 3.12), ruff on app and tests, and the PR's smoke against a locally served build; then the same smoke on production after deploy._
 
 **What this file is:** the changelog. Newest first, one `## PR NN — …` entry per shipped PR, covering what changed, why,
 how it was verified (tests, smoke result with SHA, QA), and what is still broken on purpose. Add an entry every time you ship.
@@ -17,15 +17,465 @@ how it was verified (tests, smoke result with SHA, QA), and what is still broken
   [`docs/archive/status/STATUS-PR88-to-PR136b.md`](docs/archive/status/STATUS-PR88-to-PR136b.md); a citation such as
   "STATUS, PR 132" or "STATUS.md PR 105" now means that file.
 
-## Where things are — 2026-11-30 (weekly STATUS review)
+## Where things are — 2026-12-07 (weekly STATUS review)
 
-- **Production:** `8988bd7` = GitHub `main` (PR 169 + its smoke doc), schema `0030_card_sightings` — read from `/health`
-  on 2026-11-30. PR 168 and PR 169 production smokes PASS (12/0/0, 5/0/0).
+- **Production:** `780f8bf` = GitHub `main` (PR 178 + its smoke doc), schema `0031_decisions_and_gain` — read from
+  `/health` on 2026-12-07. CI green on `780f8bf`; PR 178 production smoke PASS 9/0/3.
+- **Active plan:** [`docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md`](docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md)
+  (PR 175-180): PR 175-178 shipped, PR 179-180 remain.
 - **Open work:** [`docs/BACKLOG.md`](docs/BACKLOG.md). Owner-only: **O2, rotate the GitHub PAT and the Railway token** —
-  open since 2026-08-03 (17 weeks).
-- Open PR: #49 (PR 138 branch, since 2026-10-22) — STATUS has PR 138, 138b and 138c entries shipped on `main`; check whether #49 is superseded and can be closed.
+  open since 2026-08-03 (18 weeks, BLOCKING by age; BACKLOG still lists it as open, and only the owner can see the tokens).
+- Open PR #49 (since 2026-10-22) is superseded and can be closed: its one commit `33f6d92` shipped as PR 138b
+  (GitHub #65, `eac1df4`), see the PR 138b entry below.
 - The 2026-10-08 snapshot that stood here, and the changelog entries PR 88 → PR 136b (shipped up to 2026-10-18), are in
   [`docs/archive/status/STATUS-PR88-to-PR136b.md`](docs/archive/status/STATUS-PR88-to-PR136b.md).
+
+---
+
+## PR 178 -- What a trade costs, a quarterly turnover budget, and a card type's track record (D159)
+
+**Owner, 2026-12-06:** "contniue"; for this PR, the benefit test is the **family track record** and every routine
+card gets a **cost line** (both recommended). The turnover budget (4x the book a quarter) is the approved plan's.
+
+**What it does** (`trade_ticket.gate`, run on Today after the heads-up split, as in PR 177):
+- **Cost line.** Every routine card that trades an amount carries `cost = {tax_ils, tax_standalone_ils, spread_ils,
+  total_ils, pct_of_trade, basis}`. Tax is the card's own estimate read against this year's net realised gain
+  (`tax_account.year_net_gain` + `marginal_tax`: a gain that this year's losses absorb costs nothing); spread is 0.05%
+  of the trade. Today shows "Costs about X: tax Y (Z before this year's losses), spread W, n% of the trade".
+- **Track record.** A routine card whose family has >= 10 decisions scored at +20 trading days, and lost money after
+  tax against not making them (`decision_journal` scores, PR 176.2), is held with that record as its reason. It is
+  still listed under "Waiting" and still acceptable: the owner decides, with the record in front of him.
+- **Turnover budget.** Routine (non-exit) decisions since the quarter began are summed; at 4x the book, routine cards
+  wait for the next quarter (`until` = its first day). Protective exits never count and never wait.
+  `/recommendations` serves `ticket.budget = {quarter_turnover_ils, budget_ils, over}`.
+- **C45 closed.** A rebalance band is offered at the width the tuner would pick (`advanced_rules.band_width_for`, one
+  function for both), so arming QQQ at +-3 is no longer followed by "tune it to +-5".
+- Settings: `turnover_budget_x` (0 = off), `track_record_min_scored` (42 settings). `sw.js` iw-v82.
+
+**Not in this PR, said plainly.** The plan's "drop a leg under 2x its cost" became the track record (owner's choice):
+there is no per-card benefit forecast to compare against, because that forecast is the number the cards already
+overstate. Plan-mandated legs are not exempted from the budget (no card says it is plan-mandated except the
+plan-change cards, PR 179's subject).
+
+**Tests.** `test_pr178_cost_and_budget.py` (11): tax after this year's losses (a gain inside them costs 0), the cost
+total, a losing family held only past 10 scored, a winning one passing, the budget holding routine and never a
+stop, the quarter boundary, the payload, and C45 (a band armed at `band_width_for` gets no tune card on five
+target/vol pairs; the width widens for a volatile holding and narrows for a small target). The suite runs with the
+budget off and the track record out of reach (`conftest._ticket_open_always`). Changed on purpose: the settings count
+(40 -> 42); `test_pr177b` gate stubs take `nav`.
+Gate: full suite on local Postgres 16 (Python 3.13) in four shards: 3,208 passed, 1 failed -- the Python-3.13-only
+`test_the_two_cards_are_gone_from_the_source` (fails on HEAD too; CI runs 3.12). ruff 0.15.22 (the pinned one) clean.
+
+**Smoke.** `scripts/smoke/smoke-pr178-cost-and-budget.ps1`. **Production `db15a35`: PASS 9/0/3** (Mon 2026-12-07 08:30
+Israel; CI green): build and schema; `ticket.budget` serves -- routine turnover this quarter 641,723 ILS against a
+75,997 ILS budget (4x the book), so **over: every routine card waits until 2027-01-01**; settings defaults 4 / 10 on
+/plan; no tune card for an offered band; nothing degraded, scorecard 192 decisions, SPY in shekels. SKIP x3: the ticket
+is open (closes Tue 00:00) but Today has no routine trading card, so there is no cost line or held card to read, and
+no band is being offered. The budget counts the quarter's trades from before this PR existed (owner to decide).
+**Found by the smoke run, not caused by this PR:** the SMH 27.5% trailing stop is switched off again -- "Paused by you"
+at 2026-12-06 18:25 UTC through `/rules/{id}/toggle` (its 10th such pause since 11-11); caller not provable from here.
+
+## PR 177b -- The open weekly ticket is accepted in one action
+
+**Owner, 2026-12-06:** "continue to 177B" (the plan: net the week's cards into one set of trades, one Accept, a skip
+per leg).
+
+**What it does.** `POST /api/v1/trade-ticket/accept {skip: [...]}` (`trade_ticket.accept_ticket`): while the ticket is
+open, runs Today's routine cards, highest priority first, each through the SAME Accept as a single card (ledger, tax
+account, conservation check, decision). Today is rebuilt between cards, so each is sized on the book the previous ones
+left, and a card an earlier trade on the ticket put to rest (it would now reverse it, D158) is skipped -- the single
+Accept route still finds held cards, the ticket run passes `include_held=False`. At most 8 cards per run. Every
+decision carries the ticket's id (`benchmark.ticket`). Closed ticket -> 409; a single card's Accept still works.
+Today, while the ticket is open, shows "This week's trade ticket" above the cards: each routine trade with a tick box,
+one "Accept the ticket" button, and the result line by line. `sw.js` iw-v81.
+
+**What it is not -- said plainly.** Sequencing with a stop, not arithmetic netting: two cards that sell different
+things to buy different things both run, and are not merged into one set of legs. Merging would need each handler to
+run on a scratch copy of the book (they commit part-way, `_conservation_report`), a larger change. The rest rule is
+what keeps them from undoing each other; the decision journal will show whether the remaining overlap costs anything
+before that change is worth making (BACKLOG TQ).
+
+**Tests.** `test_pr177b_one_ticket.py` (2): through the API on a seeded book, one Accept runs the ticket -- a band trim
+of SOXL runs, a buy of SOXL after it is skipped ("an earlier trade on this ticket"), an unticked card is skipped,
+one decision per accepted card, all with the ticket's id; a closed ticket is refused with 409.
+Gate: full suite on local Postgres 16 (Python 3.13) in four shards: 3,196 passed, 2 failed -- the Python-3.13-only
+`test_the_two_cards_are_gone_from_the_source` (fails on HEAD too) and `test_pr145_the_smokes_are_read_only` on this
+PR's first smoke draft (fixed, 3 passed). ruff clean.
+
+**Smoke.** `scripts/smoke/smoke-pr177b-one-ticket.ps1` (read-only: a GET to the POST route -- 405 means it exists,
+404 that it does not; nothing is POSTed, since an open ticket would trade. `test_pr145_the_smokes_are_read_only` caught
+the first draft, which POSTed without a key). **Production `34d3922`: PASS 7/0/0**
+(Sunday 19:17 Israel: the route answers 405 to a GET; the ticket closed, nothing routine on Today; the single-card
+Accept route unchanged; nothing degraded; scorecard 192 decisions).
+
+## PR 177 -- Urgent trades now, routine ones on one weekly ticket (D158)
+
+**Why (trade review 2026-12-06).** 924 legs, ~54x NAV in a quarter; 143 ticker-days with the same ticker bought and
+sold (27% of volume); "Bring your core back" (`rec_f6f017`) accepted 24 times since 10-23 (the decision journal,
+PR 176.3). Every generator was right about its own target and nothing stood between the cards and the button -- the
+C30-C47 family, fixed one pair at a time.
+
+**What it does.** `trade_ticket.gate` runs on Today after the heads-up split:
+- **Urgent** (protective exits, the drawdown guard, `sell_position`, `rule_vs_sleeve`): shown at once, never held.
+- **Routine** (every other card that changes a holding): held until the weekly ticket -- Sunday 20:00 Israel time,
+  open 28 hours -- so the week's trades are decided together.
+- **Rest**: in the window too, a routine card waits if the same card was accepted, or it would trade a ticker the
+  other way from a routine decision, in the last 10 trading days (read from the decision journal; protective exits
+  never cause a rest).
+- Cards that change no holding (rules, plan settings, standing orders) pass untouched.
+- A held card is not hidden: `/recommendations` serves `ticket = {window, held}`, each with `ticket_hold = {reason,
+  why, until}`; Today shows them under "Waiting for the trade ticket", and Accept still works on them.
+- Settings: `ticket_weekday`, `ticket_hour`, `ticket_open_hours` (168 = no ticket), `cooldown_trading_days`. The
+  card minimum moves to the approved 300 ILS / 1.5% of the book (`headsup`; was 100 / 0.5%). `sw.js` iw-v80.
+- Held cards are not in `recommendations`, so they are not pushed until the ticket opens.
+
+**Not in this PR (BACKLOG TQ, 177b).** Netting the open ticket's cards into ONE set of trades with one Accept. Today
+they are held and grouped, then accepted one by one; the rest rule stops them undoing each other.
+
+**Tests.** `test_pr177_trade_ticket.py` (16): tiers, a card's declared sides, the window in Israel time (Sunday 19:00
+closed, 20:30 open, Monday 23:59 open, Tuesday closed, 168 h = always), urgent never held, the same card resting
+after an accept (rec_f6f017's case), a routine sell of a ticker just bought held while a same-way buy passes, a stop
+never held by the rest, and through Today + Accept: a held card listed under `ticket.held` and still acceptable. The
+suite runs with the ticket always open and no rest (`conftest._ticket_open_always`), so a generator's test does not
+pass or fail by the day of the week.
+Changed on purpose: five tests pinned the old card minimum (100 ILS / 0.5%) or the settings count (36 -> 40);
+`test_a_take_profit_sale_keeps_the_sleeve` caught the first conftest fixture (it used `monkeypatch`, which that test
+`undo()`es part-way, re-closing the gate) -- now set directly at session scope.
+Gate: full suite on local Postgres 16 (Python 3.13) in four shards: 3,195 passed, 1 failed -- the Python-3.13-only
+`test_the_two_cards_are_gone_from_the_source` (fails on HEAD too). ruff clean.
+
+**Owner action, same day (not code).** At the owner's request the SMH trailing stop was set from 55.6% (4x its
+13.9% monthly volatility, "One exit per holding") to 27.5% (2x) and switched back on (sells at ~340 USD from a ~469
+high). Done through the API with the agent key; the rule history shows "Paused by you" at 16:34 and "Resumed by you"
+at 16:34:42 UTC -- both were this session: the edit itself re-arms a rule (`update_rule`), so the first toggle paused
+it and a second one resumed it.
+
+**Smoke.** `scripts/smoke/smoke-pr177-trade-ticket.ps1`. **Production `ef1505d`: PASS 9/0/1** (Sunday 18:40 Israel): the
+ticket block serves (closed; next opens 2026-12-06 20:00); nothing held (SKIP -- Today had no trading card); closed
+means no routine card shown; the settings and the 300 ILS / 1.5% minimum read on /plan; nothing degraded; the
+scorecard (192 decisions) and the SPY line in shekels unchanged.
+
+## PR 176.3 -- The ledger rebuild makes one decision per accept, not per card id
+
+**Found by PR 176.2's own production read (2026-12-06, `878ed52`).** The scorecard showed realign as 6 decisions for
+290,914 ILS traded. `/decisions` showed why: `rec_f6f017` (the core realign) was ONE decision of 99 legs and 120,617
+ILS, dated 10-23 -- but the same card was accepted on 10-23 and again on 10-31 (the review's five BND trades in three
+hours). A card's id is stable across days, and `group_ledger` keyed a rebuilt decision by source + card alone.
+Ruled out: the live writer (it records per Accept, one row per call); the ledger (legs are per accept, seconds apart).
+Silent because every total still summed correctly -- only the count and the scoring unit were wrong.
+
+**Fix.** `group_ledger` keys by source + card + minute (one accept writes its legs within a minute). The rebuild is
+versioned (`BACKFILL_VERSION = 2` in `benchmark.backfilled`): rows of an older rebuild are deleted and rebuilt once,
+and the ledger fills in only before the first live decision, so an accept since PR 176.2 is never counted twice.
+
+**Tests.** Two new in `test_pr176_2_decision_journal.py` (both fail on HEAD): the same card on two days is two
+decisions; a v1 rebuild is replaced (one merged row -> two) and a live decision is kept and not rebuilt.
+Gate: full suite on local Postgres 16 (Python 3.13) in four shards: 3,179 passed, 1 failed -- the Python-3.13-only
+`test_the_two_cards_are_gone_from_the_source` (fails on HEAD too). ruff clean.
+
+**Smoke.** `scripts/smoke/smoke-pr176-3-one-accept-one-decision.ps1`. **Production `782bddc`: PASS 6/0/0**: rec_f6f017 is
+24 decisions (it was accepted 24 times since 10-23, 1-9 legs each), turnover unchanged at 665,598 ILS; 192 decisions
+(realign 65, band 54, sleeve 33, cash 20, exit 13, idea 6, plan 1); oldest 2026-10-23; Today not degraded.
+Scores arrive with the first `decision_scores` run (22:40 UTC).
+
+## PR 176.2 -- The decision journal and "Did it work?" (D157)
+
+**Why (trade review 2026-12-06).** Rebuilding 879 ledger legs by hand found that the protective exits earned about
++22.9k ILS against holding while sleeve re-buys lost 24.5k. The app recorded legs, never decisions, so it could not
+tell which kind of card earns its keep -- and every plan change was judged on simulations alone.
+
+**What it does.**
+- `decision_journal.record`: every Accept that traded writes one `decisions` row (0031) at the boundary, beside the
+  ledger write and the conservation check (both boundaries in `apply_recommendation`, the held-cash one too): card,
+  kind, family, title, reason, a plan fingerprint (objective + sleeves), and its legs (`legs_of` reads every handler
+  shape: dict legs, ticker strings with the gross beside them, a single bought ticker). Never raises.
+- `score_one` / nightly `decision_scores` job (22:40 UTC): each decision at +5/+20/+60 trading days against not making
+  it, in shekels (close x USD/ILS for a dollar fund), after its tax, with SPY in shekels over the same days.
+- Backfill from the ledger from 2026-10-23 (`group_ledger`: one decision per card note, else per source and minute; a
+  rule card's family from its rule type), run once on the first scorecard read and by the job.
+- `GET /api/v1/decisions/scorecard?days=90` (per family: decisions, traded, tax, value added at each horizon and how
+  many are scored; the best and worst five) and `GET /api/v1/decisions`. Plan > **Did it work?** shows the table.
+  `sw.js` iw-v79.
+
+**Tests.** `test_pr176_2_decision_journal.py` (23): families, the three leg shapes, scoring (a sell before a fall
+scores +, a buy -, a swap the difference; SPY flat in dollars reads +5% in shekels), the per-family view, the ledger
+rebuild, an Accept writing one decision visible through both endpoints, and the nightly job actually run (backfill +
+scores). `test_every_job_says_when_it_fails` covers the new job.
+Gate: full suite on local Postgres 16 (Python 3.13) in four shards: 3,176 passed, 2 failed -- the Python-3.13-only
+`test_the_two_cards_are_gone_from_the_source` (fails on HEAD too) and `test_plan_tab_layout::test_three_sub_tabs`, which
+pinned three Plan sub-tabs: changed on purpose to `test_four_sub_tabs` (5 passed). ruff clean.
+
+**Smoke.** `scripts/smoke/smoke-pr176-2-decision-journal.ps1`. **Production `878ed52`: PASS 6/0/1** after a smoke fix (its first
+run FAILed "a decision before 2026-10-23": PowerShell parsed `decided_at` into a [datetime] and compared it as
+"10/23/2026" -- the oldest decision WAS 2026-10-23; the script now compares yyyy-MM-dd). 89 decisions rebuilt, 7
+families; scores SKIP until the first 22:40 UTC run. The same read exposed the merged rebuild fixed in PR 176.3.
+
+## PR 176.1 -- A loss offsets gains in the same tax year (D156, BACKLOG T1)
+
+**Owner, 2026-12-06:** "Yes, the model should offset gains and losses" (asked after the PR 175 review found it did not).
+
+**What was there (code, confirmed with a reproducing test).** `_sale_value_ils` charged `max(0, gain) x cgt_rate`
+per sale: a loss owed nothing but offset nothing, and the ledger kept only the tax, so a loss left no number behind.
+The test `test_a_losing_trim_refunds_the_tax_a_winning_trim_paid` reproduces it on HEAD: a 200 gain then a 200 loss
+paid 50 of tax and got none of it back.
+
+**Change.** Every Sell leg carries its signed realised gain (`transactions.gain_ils`, 0031): `_sale_gain_ils`, and the
+gain is threaded through all twelve sell paths (trim, sell_position, sell_losers, the rebalance plan, buy_funded,
+core_to_basket, fee_swap, sleeve funding, the frontier resize, and the plan legs of funding and the frontier). After
+any accept that sells, `ledger_service.record_legs` calls `tax_account.settle`: net gain G of the calendar year, owed =
+cgt x max(0, G), and the difference from what the year was charged (sell taxes + earlier settlements) is refunded to
+cash (or charged, never below zero) as one `tax_offset` CASH Adjust leg of value 0 -- so `net_flows_ils` never reads a
+refund as a deposit. The accept's reply carries `tax_offset`, and the NAV conservation check counts the settlement as
+tax. `/portfolio/ledger` returns `gain_ils`. Legs from before this PR read their gain back from their tax (exact for a
+gain, zero for a loss): 2026's earlier losses cannot be recovered. Card estimates still quote the per-sale tax (a
+known overstatement when the year holds losses; the cost-aware legs of PR 178 will read the year's account).
+
+**Tests.** `test_pr176_1_losses_offset_gains.py` (6: the arithmetic, and through Accept a winning then a losing trim:
+cash, the two signed gains, one zero-value settlement of -50, no NAV breach); `test_every_sale_keeps_its_gain.py`
+(an AST guard: every sell-leg dict literal in `app/services` carries `gain_ils`; it found three plan-leg builders).
+Gate: full suite on local Postgres 16 (Python 3.13) in four shards: 3,152 passed, 1 failed -- the Python-3.13-only
+`test_the_two_cards_are_gone_from_the_source` (fails on HEAD too). ruff clean.
+
+**Smoke.** `scripts/smoke/smoke-pr176-1-losses-offset-gains.ps1`. **Production `50e4928`: PASS 5/0/2** -- legs carry
+`gain_ils`; the two SKIPs are by design (no Sell and so no settlement since the deploy yet); Today not degraded; SPY in shekels.
+
+## PR 176.0 -- Migration 0031 alone: `transactions.gain_ils` and `decisions`
+
+The storage for the next two PRs, shipped alone (D17). `transactions.gain_ils` (nullable NUMERIC): a Sell leg's signed
+realised gain, so a losing sale can offset gains in the same tax year (BACKLOG T1; owner 2026-12-06: "the model
+should offset gains and losses" -> PR 176.1). `decisions`: one row per accepted card -- family, plan version, legs,
+the benchmark at that moment, and later its +5/+20/+60 trading-day scores (PR 176.2, the decision journal). Add-only,
+guarded, mirrored into `main.py`'s ADD COLUMN list. Nothing reads or writes either yet.
+
+**Verified.** On Postgres 16: `alembic upgrade head` from nothing; then, on a database at 0030 without the column or
+the table (production's shape), `upgrade head` adds both, `downgrade 0030` removes both, and `upgrade head` again
+re-adds them. Migration tests (startup DDL, chain from nothing, deploy runs migrations): 19 passed.
+Gate: full suite on local Postgres 16 (Python 3.13) in four shards: 3,144 passed, 1 failed -- the Python-3.13-only
+`test_the_two_cards_are_gone_from_the_source` (fails on HEAD too). ruff clean on `app`, `tests` and `alembic`.
+
+**Smoke.** `scripts/smoke/smoke-pr176-0-migration-0031.ps1`: schema 0031; NOT CHANGED: the ledger reads with its old
+shape, Today builds with nothing degraded, PR 175's SPY line is still in shekels. **Production `3b4bd2d`: PASS 6/0/0**
+(schema 0031 serving; 20 ledger legs read, old shape; Today 0 cards, degraded none; SPY line basis ILS).
+
+## PR 175 -- The account chart's SPY line is SPY in shekels (D154)
+
+**Owner, 2026-12-06:** "review all my trades ... in the last 3 months" -> the trade review and the trade-quality plan
+(`docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md`, D155), approved with its defaults. PR 175 is its first item.
+
+**Root cause -- PROVEN (production `/portfolio/nav-history?range=1Q`, Yahoo closes, code).** Over 2026-09-04 -> 12-04
+the account line read -13.15% and the SPY line -5.47%. SPY's dollar closes went 768.28 -> 728.08 (-5.2%; the chart
+chains them over the measured steps), while USD/ILS went 3.009 -> 3.257 (+8.3%): SPY in shekels made **+2.6%**. The
+account line is the ILS NAV (`/portfolio` nav_ils 18,999 vs nav_native 5,887), and `nav_history` built the
+benchmark from `guarded_history(SPY)` with no conversion. The chart showed a 7.7-point gap; the real one was 15.7.
+Ruled out: the account line being in dollars (`nav_ils` is ILS-normalized); the window (both lines share dates and
+breaks, `test_the_benchmark_line_answers_the_same_question`); the SPY feed (Yahoo's closes match the line to 0.3 pt).
+Silent because each line was true on its own; `performance_service` even carries a comment that a dollar benchmark
+"would turn the excess into a currency bet" once FX history exists, and the nav chart never converted. Blast radius:
+the Today chart's SPY line and every comparison read off it since the line was added (2026-09-14); no card reads it.
+
+**Fix.** `nav_history.ils_index`: SPY's close x the USD/ILS close (`ILS=X`) on that day or the nearest earlier one
+within 3 days; a close with no rate in reach is dropped, not guessed. The benchmark carries `basis: "ILS"`; with no FX
+history it is withheld (logged), never drawn in dollars. Both lines carry `max_drawdown_pct` (worst fall from a high,
+over the measured steps). The chart labels the line "SPY in ₪" and the caption adds SPY's return and both worst
+falls. `sw.js` iw-v78.
+
+**Not in this PR (BACKLOG T1).** The tax review found the model book charges CGT per winning sell with no offset from
+losing sells in the year (`_sale_value_ils`). INFERRED from code only (the ledger carries no basis per leg, so the
+size is not measured); stopped for an owner decision, per the investigation rule.
+
+**Tests.** `test_the_benchmark_is_in_shekels.py` (9; all 9 fail on HEAD): the rate on the day, the nearest earlier
+rate, no rate -> dropped, the live quarter (-5.2% in dollars, +2.6% in shekels), the worst fall, and through the API:
+a flat dollar SPY reads +10% when the dollar rises 10%, and no FX history withholds the line.
+Gate: full suite on local Postgres 16 (Python 3.13) in four shards: 3,141 passed, 2 failed -- the Python-3.13-only
+`test_the_two_cards_are_gone_from_the_source` (fails on HEAD too) and `test_the_snapshot_job_does_not_borrow_the_app_engine`,
+which reads source by line number and ran while `nav_history.py` was being edited (passes on rerun with the nav-history
+files, 53 passed). ruff clean on `app` and `tests`.
+
+**Smoke.** `scripts/smoke/smoke-pr175-benchmark-in-shekels.ps1`. Against `e777bc3` (before the fix) it FAILs the two
+claims (basis empty; the line still -5.47%) and PASSes the rest, so the fields it reads exist. **Production `5f3939f`: PASS 6/0/0** (2026-12-06 14:39 UTC):
+basis ILS, 69 points on 69 dates; account -13.15%, SPY in ₪ +2.34%, gap 15.49 pts (the dollar line read -5.47%);
+worst fall: account -23.46%, SPY -6.17%; the account line unchanged; `sw.js` iw-v78 served. CI on `5f3939f`: lint + test-postgres green.
+
+## PR 174 -- An unbought sleeve is bought with its own stocks (D153)
+
+**Owner, 2026-12-03 11:40:** "why this is the recommendation I'm getting? what about funding the sleeves?" (cards:
+Buy Equities ~2,300 e.g. VTI; JEPI, SCHD and SMH above their bands). Then "yes! do it now".
+
+**Root cause -- PROVEN (ledger, `/recommendations`, `/plan/sleeves`, `/mix` and a fund dry run read live 09:40 UTC).**
+Quality Momentum 5's signal delivered five picks (COP, CVX, KO, MU, XOM; 24% of the book) and the book held none.
+06:27 UTC a BIL trim (its old parking) moved 4,136 to cash. The book target counts the sleeve's 24% as Equities, so:
+- *The class rebalance filled the sleeve's gap with core funds.* Equities read 43% vs 55% (`/mix` drift -12.1).
+  The "rebalance the whole book" Accept at 08:14 UTC sold BIL 1,525 and HYG 419 and bought JEPI 767, SCHD 575 and
+  SMH 601; sleeve funding bought the BIL back at 08:15. That put JEPI 17.0% (plan 12.1), SCHD 12.7% (9.1) and SMH
+  13.3% (10) over plan -- three "sell" band cards -- while "Buy Equities ~2,300, e.g. VTI" still asked for more.
+- *Funding sold by class only.* No class was over its target (the unbought sleeve made Equities read under), so
+  `plan_funding`'s fallback ranked by tax: the dry run planned cash 2,611 + **all of HYG** 1,407 (under its plan
+  weight) + JEPI 536. PR 164's per-name plan weights were passed by the band card only.
+Ruled out: a stale target (`/mix` read live, 55.15% = 34 sleeves + 21.15 core); the signal (stored picks, pending
+owner ack, `/strategies/signal`); the 06:27 trim as the cause of the core buys (the core buys came at 08:14, from the
+class card). Silent because each card's arithmetic was true for its own target; nothing compared the class card
+with the per-name plan. Blast radius: every day a sleeve's new picks sit unbought -- QM5 re-picks monthly.
+Between the report and the fix the owner made the trims and the funding himself: the book is on plan (BIL 35.0,
+QM5 5 x 4.8, SMH 10.0, JEPI 12.1, SCHD 9.1, HYG 7.4, cash 2.4).
+
+**Fix.** `book_target.park_unfunded_sleeves`: for the class rebalance card and its Accept (`_rebalance_to`) only,
+an unbought sleeve ticker's gap moves from its class to Cash, and the card says that share is left for Plan -> Fund
+sleeves. `strategy_service._funding_name_plan`: sleeve funding passes the plan's weight for every name as
+`name_targets` and as floors; a sleeve ticker above its own target may give up the excess. `plan_funding` counts a
+name's excess over plan (net of shares other cards already claim) as budget and may sell up to it.
+
+**Tests.** `test_pr174_an_unbought_sleeve_is_bought_by_its_own_stocks.py` (4; the live book; three fail on HEAD --
+the card test is a guard only: in the test book the cash card outranks the class card on HEAD too, so the
+reproduction is the rebalance plan on the target both card and Accept read). Changed on purpose: three
+`test_c3_funding.py` books and one in `test_the_card_finishes_the_move_it_recommended.py` held a sleeve far above its
+own target as "money no other sleeve may touch"; that excess now funds, so the books get a 10x gain (tax keeps them
+short) and two turn the 2x/3x ceiling off (it lowers SOXL's plan weight, making it sellable). Gate: full suite on
+local Postgres 16 in four shards: 3,135 passed, 1 failed -- the Python-3.13-only
+`test_the_two_cards_are_gone_from_the_source` (fails on HEAD too; CI runs 3.12). Ruff 0.15.22 clean.
+**Smoke.** `scripts/smoke/smoke-pr174-unbought-sleeve-funding.ps1` (read-only + one dry run), production `df1a8e2` (same code as `fd66194` + STATUS),
+2026-12-03 ~14:40 UTC, run from the owner's machine through the device link: **PASS 5 / FAIL 0 / SKIP 1**. The SKIP
+is check 2 -- every sleeve is bought now (the owner funded QM5 before the fix shipped), so there is no unbought share
+to leave aside; Today had 0 action cards (`/recommendations` HTTP 200, checked separately). Funding dry run: nothing
+to do, no sale. `/mix` still reports the plan's target (Equities 55.1% = sleeves + core).
+
+---
+
+## PR 173 -- The book optimiser ranks by goal chance again (D152)
+
+**Owner, 2026-12-02 07:30:** a new "Your book vs the S&P 500" card proposed going back to a leveraged-Nasdaq book the
+morning after he set 2x Gold 35 / Quality Momentum 5 24 / Semis 10. "Should I? Investigate why it happened." Then, on
+the proposed fix: "ok, fix it".
+
+**Root cause -- PROVEN (stored run 2026-12-02 05:11 read live; `/plan/optimizer/compare` re-measured in four windows).**
+1. *The ranking.* D130 (C29) ranks every change by the amount at the 65% bar, because in October every book read
+   0.1-1.2% goal chance. Step 1 of the 05:11 run removed the Semis sleeve: goal chance 2.9% -> **0.0%**, +1,014 at the
+   bar (+3.7%, over the 2% bar), so it was kept; step 2 added TQQQ 20%. The goal chance never entered the choice.
+2. *The arrows (C43).* The card drew every option from the final solve's baseline (28,452) while each option was
+   measured against its own (27,502): the "set" option read +1,849.
+3. *Stale rules.* The 05:11 run measured the book with the SMH trailing stop armed (goal chance 3.0%, 11.3% without
+   rules). The owner paused that stop at 05:46 ("Paused by you", rule events); the same book then measured 10.5%
+   (compare, 08:40), and Today kept showing the 05:11 numbers. The card checked only that the sleeves were unchanged.
+4. *Thresholds.* The nightly pass never called `thresholds.use(plan)`; it ran on the defaults, not the owner's settings.
+Ruled out: window noise as the cause of the flip -- the same pair (held vs proposed) scored in four windows moved
+only 0.3 points of goal chance and ~160 at the bar (2.2-2.7%), so the proposal is consistently ~6.3 points worse;
+the 2% amount bar -- above the paired noise once both books come from one solve (kept). Silent because every number on
+the card was a true measurement of something; nothing compared the step's goal chance before accepting it.
+Blast radius: every optimiser run since D130 (2026-10-24) once the sleeves made goal chances differ; the review card
+on Today for this user.
+
+**Fix.** `book_optimizer._judge`: a change counts when it raises the goal chance by `optimizer_min_step_pts`
+(default 1.0, was 0.5 -- under the 0.3-0.8 point paired noise) and ranks by those points; with the chance flat (under
+the step up, under 1 point down) the amount at the bar breaks the tie at 2%; a change costing 1 point or more is
+never a step or an option. The resize check compares baselines from the same solve. Each option carries its own
+`before`; the card's detail starts with "goal chance X% -> Y%". The stored result carries `rules_fp` (the armed
+rules); a card measured on other rules is not shown. `refresh_all` applies each owner's thresholds. Not done (the
+owner's optional item): remembering recent owner choices -- with goal chance first, the flip-flop no longer happens.
+
+**Tests.** `test_pr173_the_optimizer_ranks_by_goal_chance.py` (7; the live step, the ranking tiers, a search shaped
+like the live book, own-baseline arrows, the rules fingerprint, the nightly thresholds). C29 test fixtures now carry
+`_judge`'s verdict; the default-step test reads 1.0. Gate: full suite on local Postgres 16 in four shards: 3,131
+passed, 1 failed -- the Python-3.13-only `test_the_two_cards_are_gone_from_the_source` (fails on HEAD too; CI runs
+3.12). Ruff 0.15.22 clean.
+**Smoke.** `scripts/smoke/smoke-pr173-optimizer-ranks-by-goal-chance.ps1` (read-only), production `f934ab5`, 2026-12-02, after one
+on-demand optimiser run on the new code (07:08 UTC): **PASS 9 / FAIL 0 / SKIP 0**. The first pass read FAIL 1 -- a
+smoke bug, not the app: the no-option card has no ranked list and `@($null).Count` is 1 in PowerShell; fixed in the
+follow-up. The run: no step and no option (the held book is the best measured, goal chance 9.2%, 8 changes measured);
+the card says none raises the goal chance enough and gives the all-core number. `optimizer_min_step_pts` read 1.0
+(the owner has no stored override). Follow-up also fixes "1 points" in the card text.
+
+---
+
+## PR 172 -- "On plan" follows the owner's own concentration and exit rules
+
+**Owner, 2026-12-01 11:42:** "why the 'on plan' is only 69 and not higher?" -- right after the book was brought to plan
+(2x Gold 35 / Quality Momentum 5 24 / Semis 10 / core 31).
+
+**Root causes -- PROVEN (live `/health-check`, then reproduced).** Two of the five parts scored the book down for
+following decisions the owner made:
+- *Concentration 0*, "BIL 57.0% vs your 35% limit". The plan asks for BIL at 59% (two sleeves parked in T-bills).
+  D150 ("plan wins", PR 167) lets a planned name be held up to its planned weight; the trim card and funding apply it
+  via `planned_weight`, `plan_health` compared the top holding with the bare `concentration_cap`.
+- *Rules 20*, "1 of 5 holdings have a stop". D132 gives an exit only to a sleeve or 2x/3x holding; D141 gives none to
+  a T-bill fund. `plan_health` divided by every held ticker. The one holding due a stop (SMH) had its 27.4% trailing
+  stop.
+Ruled out: a stale score (the detail strings were computed live); the mix and sleeve parts (100); the protection
+manager's roles (`role_of` already encodes D132/D141 -- the score simply did not ask it). Silent because both details
+were literally true sentences about the wrong rule. Blast radius: every book with a planned name above the plan-wide
+cap, or with core funds or T-bills -- i.e. every book on the current plan design; the score fed the headline "At risk".
+
+**Fix.** `plan_health`: concentration judges each name against max(plan-wide cap, its planned weight)
+(`recommendations.plan_ticker_targets`), and says which limit it used; rules counts only holdings whose
+`protection_manager.role_of` is "sleeve". A sleeve holding without its stop still scores 0 for that holding (test).
+
+**Tests.** `test_pr172_the_health_score_follows_the_owners_rules.py` (3; all fail on HEAD with the live strings).
+Gate: full suite on local Postgres 16 in four shards: 3,124 passed, 1 failed -- the Python-3.13-only
+`test_the_two_cards_are_gone_from_the_source` (fails on HEAD too; CI runs 3.12). Ruff clean.
+**Smoke.** `scripts/smoke/smoke-pr172-health-follows-owner-rules.ps1` (read-only), production `6ec17d8`, 2026-12-01: **PASS 8 / FAIL 0 / SKIP 0** --
+concentration 100 "BIL 57.0% vs its planned weight 59%"; rules 100 "1 of 1 holding that take a stop have one";
+on_plan 100 (was 69).
+
+---
+
+## PR 171 -- two sleeves parked in one ticker are funded to their summed target
+
+**Seen live (2026-12-01, adding Quality Momentum 5 at 20% for the owner).** 2x Gold Trend (35%) and Quality Momentum 5
+(20%) both park in BIL while their signals are off. The book held BIL 6,706 against 55% wanted. Today: "BIL has drifted
+to 35% of a 55% sleeve -- add about 3,890 of BIL" (`apply.kind: fund_plan`, est_amount 3,889.51). Its action's dry run
+(`POST /plan/sleeves/fund?dry_run=true`): **"Nothing to fund"** -- gold "37 under its target", Quality Momentum 5
+"already held at roughly its target". "Fund this sleeve" (`load-basket`, mode fund) answered "Your book already holds
+the sleeve at roughly its BIL 20% target -- nothing to buy." A card claiming a change its action does not produce.
+
+**Root cause -- PROVEN (live dry runs, then reproduced).** `fund_plan` and `_fund_sleeve` size each sleeve with
+`_legs_for(targets, nav, held)`, and `held` is the WHOLE position per ticker: each sleeve sharing BIL was credited all
+6,706. D95 (PR 131) split a shared position pro-rata to target weight -- but only in `sleeve_occupancy` (the Plan tab
+and the drift card); funding never took it. Ruled out: the leveraged ceiling (`clipped_by_ceiling_ils` 0); stop or
+buy-back holds (none on BIL); the minimum trade (the gap is 3,890). Silent because both halves were "right": the card's
+summed gap and each sleeve's own (wrong) view. Blast radius: any two sleeves on one ticker -- two Nasdaq sleeves on QQQ
+or TQQQ before D97, every parked pair on BIL -- funded short, or not at all, with the card still offering it.
+
+**Fix.** `strategy_service._sleeve_held`: a sleeve counts only its D95 share of a ticker another sleeve targets
+(the whole position when it alone targets it), used by both funding paths and by the "as close as a lot allows" gap.
+
+**Tests.** `test_pr171_two_sleeves_one_ticker_are_funded.py` (3; all fail on HEAD: whole-plan buys 0 of 3,806); the
+312 funding and sleeve tests pass. Gate: full suite on local Postgres 16 in four shards: 3,121 passed, 1 failed -- the
+Python-3.13-only `test_the_two_cards_are_gone_from_the_source` (fails on HEAD too; CI runs 3.12). Ruff clean.
+**Smoke.** `scripts/smoke/smoke-pr171-shared-ticker-funding.ps1` (one dry-run POST, records nothing). Pre-deploy on
+`679e88b`: section 1 FAIL ("claims 3,890 but its action buys 0") -- it sees the defect. After deploy (`80d6218`): reported PASS 5/0/0 -- **a false pass**: the script summed every sleeve's
+amount including gold's SKIPPED 2,475. Fixed in the script (only `status: funded` counts). The truth on 80d6218: the
+card claimed 3,890 and its action bought 1,414 (Quality Momentum 5's share) -- the double count is fixed, the card
+claim is not: funding's class budget (stocks were 2,738 over; bonds+T-bills under, so HYG may not be sold for BIL)
+could not pay gold's 2,475 and skips a sleeve whole. Opened as C46. The owner's book was then brought to plan through
+his own band rules: trim SCHD 9.72085 and HYG 4.52607 to cash, then 'Put cash back to work' -> BIL 2,281. Goal
+re-solved: **8.2%** (2x Gold 35 + Lev. Nasdaq 35 + Quality Momentum 5 20 + core 10).
+
+---
+
+## PR 170 -- a sleeve added after the goal solve marks the goal chance stale
+
+**Owner, 2026-12-01 00:46:** "why does it still look like I have less than 1%?" -- the Plan tab read **0.1%** a day
+after Trend-Filtered Leveraged Nasdaq 35% was added and funded beside 2x Gold 35%.
+
+**Root cause -- PROVEN (live, then reproduced).** `/plan/frontier` was the scheduled solve of 2026-11-30 04:10 UTC
+(`sleeves: [div_2x_gold_trend 35]`, core 64%); `/plan` quoted it with `goal_chance.current: true`, 18.6 h old.
+`goal_stale_reason` loops over the VERDICT's sleeves comparing each with its live size: resized and removed sleeves are
+caught, an ADDED one is never visited. `test_pr170_...` fails on `8988bd7` with exactly that. Ruled out: the rules
+fingerprint (the QQQ band and cap added that day are not in `FP_RULE_TYPES` -- correctly: caps and bands are not in the
+goal simulation); age (18.6 h is under `MAX_AGE_H`); a failed nightly solve (it ran, before the change). Silent because
+the number was real and labelled current -- only of a book that no longer existed. Blast radius: every goal chance quoted
+on Plan, Today and the digest between adding a sleeve and the next solve. Nothing re-solves on a sleeve change (only on
+Save dials and nightly); the stale label is what tells the owner, and the screens ask for a re-solve when it shows.
+
+**Fix.** A live sleeve in neither the solve's `sleeves` nor its `excluded` (a sleeve the solve could not model) makes
+the verdict `SLEEVES_CHANGED`; the text is now "your sleeves changed since" (was "your sleeve sizes"). Production was
+re-solved by hand first (`POST /plan/frontier/refresh`, 2026-12-01 ~00:50 local): **3.0%** for the book as held -- the
+calm Gold + Nasdaq book the owner chose (measured 4.3% / 1.1% halving on 2026-11-30 with the core kept; the 7.3-9.5%
+he remembered was the QQQ-for-core version the same-bet rule blocks).
+
+**Tests.** `test_pr170_a_new_sleeve_makes_the_goal_chance_stale.py` (3; 1 fails on HEAD); `test_pr131_...` text
+assertion updated. Gate: full suite on local Postgres 16 in four shards: 3,118 passed, 1 failed -- the
+Python-3.13-only `test_the_two_cards_are_gone_from_the_source` (fails on HEAD too; CI runs 3.12). Ruff clean.
+**Smoke.** `scripts/smoke/smoke-pr170-new-sleeve-goal-chance-stale.ps1` (read-only), production `e7b7fce`, 2026-12-01 ~01:15 Asia/Jerusalem: **PASS 5 / FAIL 0 / SKIP 0** -- the
+re-solve covers both live sleeves (2x Gold, Lev. Nasdaq), so current=true is now true; quoted 3.0%; Today builds.
 
 ---
 

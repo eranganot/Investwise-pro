@@ -188,12 +188,12 @@ def test_the_guidance_branch_says_why_rather_than_where():
     card that says which number to change beats one that says which tab to open.
     """
     with TestClient(m.app) as c:
-        # Every holding belongs to the OTHER sleeve, so `_fund_sleeve`'s
-        # piggy-bank exclusion leaves nothing to sell. It abstains and explains
-        # rather than half-installing a position nobody chose.
+        # Every holding belongs to the OTHER sleeve. PR 174: only its excess over its
+        # own 60% may pay for SOXL, and at a 10x gain the tax leaves that short of 40%.
+        # It abstains and explains rather than half-installing a position nobody chose.
         c.post("/api/v1/intake/portfolio", json={"entity_name": "Personal", "positions": [
-            _pos("MTUM"), _pos("QUAL"), _pos("AVUV")]})
-        c.post("/api/v1/strategies/btm_factor_stack/apply?sleeve_pct=50")
+            _pos("MTUM", basis=10.0), _pos("QUAL", basis=10.0), _pos("AVUV", basis=10.0)]})
+        c.post("/api/v1/strategies/btm_factor_stack/apply?sleeve_pct=60")
         c.post(f"/api/v1/strategies/{SOXL_TREND}/apply?sleeve_pct=40")
 
         card = _cold_card(c)

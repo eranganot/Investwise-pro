@@ -39,7 +39,7 @@ async def record_leg(
     session, user, *, ticker: str, txn_type: str, quantity: float,
     price: float = 0.0, value_ils: float = 0.0, tax_ils: float = 0.0,
     market: str | None = None, position_id=None, source: str | None = None,
-    note: str | None = None,
+    note: str | None = None, gain_ils: float | None = None,
 ):
     """Record one leg. Never raises -- a failed ledger write must not cost a trade.
 
@@ -69,6 +69,8 @@ async def record_leg(
             price=_dec(price),
             value_ils=_dec(value_ils),
             tax_ils=_dec(tax_ils),
+            # PR 176.1: a Sell's signed realised gain, for the year's tax account.
+            gain_ils=(None if gain_ils is None else _dec(gain_ils)),
             source=(source or "")[:40] or None,
             note=(note or "")[:255] or None,
         )
@@ -81,18 +83,28 @@ async def record_leg(
         return None
 
 
-async def record_legs(session, user, *, sold=None, bought=None, source=None, note=None):
+async def record_legs(session, user, *, sold=None, bought=None, source=None, note=None) -> dict:
     """Record a whole accept: its sells and its buys, in one call.
 
     `sold` / `bought` accept the shapes the apply handlers already build, so a
     call site does not have to reshape its own result to be recorded -- the more
     translation a ledger needs, the more likely a path skips it.
+
+    PR 176.1: an accept that sold anything then settles the year's tax account
+    (`tax_account.settle`: losses offset gains in the calendar year). Returns the
+    settlement, `{}` when nothing was sold.
     """
-    for leg in (sold or []):
+    sold = [leg for leg in (sold or []) if leg]
+    for leg in sold:
+        if leg.get("gain_ils") is None and float(leg.get("shares") or 0) > 0:
+            logger.error("ledger sell without a gain: %s x%s (%s) -- the year's tax "
+                         "account reads it back from its tax", leg.get("ticker"),
+                         leg.get("shares"), source)
         await record_leg(
             session, user, ticker=leg.get("ticker"), txn_type=SELL,
             quantity=leg.get("shares") or 0, price=leg.get("price") or 0,
             value_ils=leg.get("value_ils") or 0, tax_ils=leg.get("tax_ils") or 0,
+            gain_ils=leg.get("gain_ils"),
             market=leg.get("market"), source=source, note=note)
     for leg in (bought or []):
         await record_leg(
@@ -101,6 +113,10 @@ async def record_legs(session, user, *, sold=None, bought=None, source=None, not
             value_ils=(leg.get("amount_ils") or leg.get("value_ils")
                        or leg.get("ils") or 0),
             market=leg.get("market"), source=source, note=note)
+    if not sold:
+        return {}
+    from app.services import tax_account
+    return await tax_account.settle(session, user)
 
 
 async def net_flows_ils(session, user, *, after: str | None = None,
@@ -179,6 +195,7 @@ async def recent(session, user, limit: int = 50) -> list[dict]:
         "ticker": r.ticker, "market": r.market, "side": r.txn_type,
         "quantity": float(r.quantity or 0), "price": float(r.price or 0),
         "value_ils": float(r.value_ils or 0), "tax_ils": float(r.tax_ils or 0),
+        "gain_ils": (None if r.gain_ils is None else float(r.gain_ils)),
         "source": r.source, "note": r.note,
     } for r in rows]
 

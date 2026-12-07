@@ -58,7 +58,8 @@ def test_the_split():
     assert [h["id"] for h in heads] == ["b", "c"]
     assert heads[1]["line"] == "First sentence."
     assert {d["id"] for d in dropped} == {"d", "f"}
-    assert headsup.min_trade_ils(24_000) == 120.0 and headsup.min_trade_ils(5_000) == 100.0
+    # PR 177 (D158): 300 ILS or 1.5% of the book (was 100 / 0.5%).
+    assert headsup.min_trade_ils(24_000) == 360.0 and headsup.min_trade_ils(5_000) == 300.0
 
 
 def test_a_near_cap_heads_up_offers_to_raise_the_cap_only_near_the_target():

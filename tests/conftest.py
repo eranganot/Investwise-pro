@@ -80,6 +80,28 @@ def _drop_stale_sqlite_file() -> None:
 _drop_stale_sqlite_file()
 
 
+@pytest.fixture(autouse=True, scope="session")
+def _ticket_open_always():
+    """PR 177: the weekly ticket would hold every routine card on six days of
+    seven, so a generator's test would pass or fail by the day of the week it
+    ran. The suite runs with the ticket always open and no cooldown; the gate's
+    own tests (`test_pr177_trade_ticket.py`) pass their settings explicitly.
+
+    Set directly, NOT with `monkeypatch`: several tests call `monkeypatch.undo()`
+    part-way through (test_a_take_profit_sale_keeps_the_sleeve), which would
+    silently re-close the gate for the rest of that test."""
+    from app.services import trade_ticket
+    names = ("TICKET_OPEN_HOURS", "COOLDOWN_TRADING_DAYS", "TURNOVER_BUDGET_X", "TRACK_RECORD_MIN_SCORED")
+    saved = {n: getattr(trade_ticket, n) for n in names}
+    # PR 178: no turnover budget and no track-record hold either -- a shared test
+    # database accumulates decisions across tests.
+    for n, v in zip(names, (168, 0, 0.0, 10**9)):
+        setattr(trade_ticket, n, v)
+    yield
+    for n, v in saved.items():
+        setattr(trade_ticket, n, v)
+
+
 @pytest_asyncio.fixture(autouse=True)
 async def _isolate_db():
     """Clean DB before each test. Uses a throwaway NullPool engine created in the

@@ -1787,10 +1787,14 @@ def _suggestions_from(idx: dict[str, dict], have: set,
             # PR 81: a holding your plan targets gets a BAND around that target,
             # not a cap -- a cap only trims, at a number set once; a band
             # follows the plan both ways and cannot fight it.
-            cand.append({"rule_type": "rebalance_band", "mode": "pct", "level": 3.0,
-                         "label": "\u2696\ufe0f Rebalance band \u00b13",
+            # PR 178 (C45): sized the way the tuner sizes it, so one tap is right.
+            from app.services.advanced_rules import band_width_for
+            from app.services.signal_service import realized_vol_pct
+            _bw = band_width_for(_plan_t, realized_vol_pct(closes, window=20) if closes else None)
+            cand.append({"rule_type": "rebalance_band", "mode": "pct", "level": _bw,
+                         "label": f"\u2696\ufe0f Rebalance band \u00b1{_bw:g}",
                          "why": (f"Your plan targets {_plan_t:g}% of the book in {tk}. Trims "
-                                 f"above {_plan_t + 3:g}% and tops up below {_plan_t - 3:g}%, "
+                                 f"above {_plan_t + _bw:g}% and tops up below {_plan_t - _bw:g}%, "
                                  f"back to the target.")})
         elif weight >= 12:
             cap = float(max(15.0, 5 * math.ceil(weight / 5)))

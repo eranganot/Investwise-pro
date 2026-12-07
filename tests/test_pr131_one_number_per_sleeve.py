@@ -123,7 +123,7 @@ async def test_an_old_verdict_is_quoted_with_its_reason_not_swapped(own_session)
             gh = proj["goal_headline"]
             assert gh and gh["p_goal_pct"] == 20.0, proj.get("goal_headline")
             assert gh["current"] is False and gh["stale_reason"] == "SLEEVES_CHANGED"
-            assert "sleeve sizes changed" in gh["stale_text"]
+            assert "sleeves changed" in gh["stale_text"]   # PR 170: was "sleeve sizes"
 
             h = c.get("/api/v1/health-check").json()
             # On HEAD: the projection's no-rules figure, "rough estimate".

@@ -813,9 +813,20 @@ async def series_for(session, user, *, range_key: str = "1M") -> dict:
         # caught this one on the way in.
         _series = await offload(guarded_history, _bt, max(60, _span + 20))
         _bidx = {str(d)[:10]: float(c) for d, c in (_series or []) if c}
-        if _bidx:
-            _b = benchmark_series(twr["dates"], twr["pct"], _bidx)
-            benchmark = {"ticker": _bt, **_b}
+        # PR 175: the account line is in ILS, so the benchmark must be too.
+        # SPY's own closes are dollars; over 2026-09-04 -> 12-04 they read
+        # -5.2% while SPY in shekels made +2.6% (USD/ILS +8.3%), and the chart
+        # showed half the real gap. No FX history = no line: a comparison in
+        # the wrong currency is worse than none.
+        _fxs = await offload(guarded_history, FX_TICKER, max(60, _span + 20))
+        _fidx = {str(d)[:10]: float(c) for d, c in (_fxs or []) if c}
+        _iidx = ils_index(_bidx, _fidx)
+        if _iidx:
+            _b = benchmark_series(twr["dates"], twr["pct"], _iidx)
+            benchmark = {"ticker": _bt, "basis": "ILS", **_b,
+                         "max_drawdown_pct": max_drawdown_pct(_b["pct"])}
+        elif _bidx:
+            logger.warning("nav history: no USD/ILS history -- benchmark line withheld")
     except Exception:  # noqa: BLE001 -- a comparison line is never worth the chart
         logger.warning("nav history: benchmark unavailable", exc_info=False)
         benchmark = None
@@ -825,6 +836,9 @@ async def series_for(session, user, *, range_key: str = "1M") -> dict:
         "recorded_since": recorded_since,
         "dates": twr["dates"], "pct": twr["pct"], "nav_ils": twr["nav_ils"],
         "total_pct": twr["total_pct"],
+        # PR 175: the worst fall from a high inside the window, on the same
+        # measured steps the line is drawn from (the benchmark carries its own).
+        "max_drawdown_pct": max_drawdown_pct(twr["pct"]),
         # Both numbers, always. The gap between them IS the deposits, and
         # showing only one invites the reader to mistake a transfer for a gain.
         "simple_change_pct": simple_change_pct(points),
@@ -919,6 +933,56 @@ async def held_book_index(session, user, points: list[dict]) -> dict:
 #: not move while the market is shut. Three days covers a weekend plus a
 #: holiday; beyond that the prices are genuinely about a different week.
 _INDEX_LOOKBACK_DAYS = 3
+
+# Yahoo's USD/ILS: shekels per dollar (the same ticker frontier_inputs reads).
+FX_TICKER = "ILS=X"
+
+
+def max_drawdown_pct(pct: list) -> float:
+    """The worst fall from a running high, in percent (<= 0), of a cumulative
+    percentage line. A None step (unmeasured) is skipped, never read as a fall.
+    PR 175: the account line and the benchmark are judged on the same measure.
+    """
+    peak = None
+    worst = 0.0
+    for v in pct or []:
+        if v is None:
+            continue
+        g = 1.0 + float(v) / 100.0
+        peak = g if peak is None else max(peak, g)
+        if peak > 0:
+            worst = min(worst, g / peak - 1.0)
+    return round(worst * 100.0, 2)
+
+
+def ils_index(usd_index: dict, fx_index: dict) -> dict:
+    """A dollar-priced benchmark's closes restated in shekels: close x USD/ILS.
+
+    Each close takes the FX close on the same day or the nearest one before it,
+    at most `_INDEX_LOOKBACK_DAYS` back (Yahoo's FX series trades days the US
+    market does not, and the reverse). A close with no FX within that reach is
+    dropped rather than priced at a guessed rate; `benchmark_series` then treats
+    it like any other missing close. PR 175.
+    """
+    import bisect
+    if not usd_index or not fx_index:
+        return {}
+    fkeys = sorted(fx_index)
+    out = {}
+    for d, c in usd_index.items():
+        i = bisect.bisect_right(fkeys, str(d)) - 1
+        if i < 0:
+            continue
+        k = fkeys[i]
+        try:
+            if (date.fromisoformat(str(d)) - date.fromisoformat(k)).days > _INDEX_LOOKBACK_DAYS:
+                continue
+        except ValueError:
+            continue
+        fx = fx_index.get(k)
+        if c and fx and fx > 0:
+            out[str(d)] = float(c) * float(fx)
+    return out
 
 #: How much longer the RESOLVED window may be than the one asked about. A
 #: weekend of slack; anything more and the index is being asked to speak for

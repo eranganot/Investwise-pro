@@ -117,6 +117,8 @@ FAIL_WITH = {
     "holding_review": _fail_review,
     "strategy_signals": _fail_signals,
     "standing_orders": _fail_orders,
+    # PR 176.2: same failure as standing orders -- a database it cannot open.
+    "decision_scores": _fail_orders,
 }
 
 

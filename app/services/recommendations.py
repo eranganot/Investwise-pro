@@ -1725,7 +1725,17 @@ async def build_recommendations(session: AsyncSession, user: User,
     # 3) Rebalance toward the BOOK's target mix -- sleeves plus core, not the
     #    core's mix measured against a book that is 64% something else.
     mix, _ = current_mix(rows)
+    # PR 174: a sleeve's unbought share waits for that sleeve's own buys, not core funds.
+    from app.services.book_target import park_unfunded_sleeves
+    from app.services.funding_service import min_trade_ils as _min_trade_ils
+    _btgt_plan = btgt
+    btgt = park_unfunded_sleeves(btgt, {str(k).upper(): float(v) for k, v in
+                                        (snap.get("exposure_ticker") or {}).items()},
+                                 nav, _min_trade_ils())
     target = btgt["target"]
+    _unfunded_line = (f" {btgt['unfunded_pct']:.0%} of the book is sleeve stock you have not bought yet "
+                      f"({', '.join(btgt['unfunded_sleeves'])}); that share is left for Plan -> Fund "
+                      f"sleeves, not bought here." if btgt.get("unfunded_pct") else "")
     report = AllocationEngine().compute(target_allocation=target, current_allocation=mix, nav=nav)
     # PR 73: Accept on ANY of these cards rebalances the whole book with real
     # trades, sized by `_rebalance_plan` -- the function Accept runs. The card
@@ -1786,7 +1796,7 @@ async def build_recommendations(session: AsyncSession, user: User,
                      "impact": f"Moves ~{_ils(a.net_trade_value_currency)} (net of tax & costs) to realign your "
                                f"mix with your plan."
                                + (f" Your sleeves hold {sleeve_share:.0%} of the book in {a.asset_class} and are "
-                                  f"not touched by this." if sleeve_share else ""),
+                                  f"not touched by this." if sleeve_share else "") + _unfunded_line,
                      "how": [f"{a.action_type.title()} {a.asset_class} by ~{_ils(a.estimated_trade_value_currency)}"
                              + (f" — e.g. {CLASS_ETF[a.asset_class]}" if a.asset_class in CLASS_ETF else ""),
                              f"After tax & costs that's about {_ils(a.net_trade_value_currency)} moved",
@@ -1823,6 +1833,11 @@ async def build_recommendations(session: AsyncSession, user: User,
                 f("Gross trade", "trade = |drift| x NAV", result=f"₪{a.estimated_trade_value_currency:,.0f}"),
                 f("Net of frictions", "net = gross - tax_drag - cost - slippage",
                   result=f"₪{a.net_trade_value_currency:,.0f}")])
+
+    # PR 174: the parked target was for the class rebalance only; every card below reads
+    # the plan's target.
+    btgt = _btgt_plan
+    target = btgt["target"]
 
     # 3a) THE CORE'S OWN BASKET, LEG BY LEG.
     #
@@ -3425,6 +3440,13 @@ async def build_recommendations(session: AsyncSession, user: User,
     # PR 167: a "take them together" note about a card this split just dropped.
     from app.services.contradictions import drop_notes_about as _drop_notes
     _drop_notes(recs, contradictions, [d.get("id") for d in _dropped])
+    # PR 177 (D158): urgent trades now, routine ones on the weekly ticket, and no
+    # routine card reverses one accepted in the last N trading days.
+    from app.services import trade_ticket as _tt
+    _gate = await _tt.apply_gate(session, user, recs, nav=float(snap.get("nav") or 0.0))
+    recs = _gate["shown"]
+    ticket = {"window": _gate.get("window"), "held": _gate.get("held") or [],
+              "budget": _gate.get("budget"), "error": _gate.get("error")}
     try:
         _hu_gone = await _hu.dismissed(session, user)
     except Exception:  # noqa: BLE001 -- a store hiccup shows them, never hides cards
@@ -3492,6 +3514,9 @@ async def build_recommendations(session: AsyncSession, user: User,
             logger.warning("rule banner reconciliation failed", exc_info=False)
 
     return {"count": len(recs), "objective": objective, "recommendations": recs[:12],
+            # PR 177: routine trades held for the weekly ticket or resting after a
+            # trade, each with its reason and when it is due. Still acceptable.
+            "ticket": ticket,
             # PR 70: past the first 12 a card used to vanish without a trace, and
             # which ones vanished is now decided by the priority score. They are
             # served, collapsed under "N more lower-priority suggestions".
@@ -6111,7 +6136,9 @@ def _rebalance_plan(rows, target: dict) -> dict:
                 shares = min(old_qty, -delta)
                 gross, tax = _sale_value_ils(shares, price, float(p.cost_basis or 0),
                                              p.market, meta)
-                sells.append({**leg, "shares": shares, "value_ils": gross, "tax_ils": tax})
+                sells.append({**leg, "shares": shares, "value_ils": gross, "tax_ils": tax,
+                              "gain_ils": _sale_gain_ils(shares, price, float(p.cost_basis or 0),
+                                                         p.market, meta)})
             else:
                 buys.append({**leg, "shares": delta, "value_ils": delta * price * rate})
     gross = sum(s["value_ils"] for s in sells)
@@ -6147,8 +6174,14 @@ async def _rebalance_to(session, user, rows, objective: str) -> dict:
     from app.services.fx import book_nav_ils
     from app.services.intake_service import buy_into_book
 
-    target = (await _book_target(session, user, objective))["target"]
     total_before = book_nav_ils(rows)
+    # PR 174: the same parked target the card quoted -- a sleeve's unbought share is not
+    # bought with core funds here either.
+    from app.services.book_target import park_unfunded_sleeves
+    from app.services.buyback_hold import weights_of
+    from app.services.funding_service import min_trade_ils as _min_trade_ils
+    target = park_unfunded_sleeves(await _book_target(session, user, objective),
+                                   weights_of(rows, total_before), total_before, _min_trade_ils())["target"]
     plan = _rebalance_plan(rows, target)
     from app.services import buyback_hold as _bh   # PR 139: before the first sale
     await _bh.assert_buyable(session, user, [b["ticker"] for b in plan["buys"] if b["shares"] > 0])
@@ -6173,7 +6206,8 @@ async def _rebalance_to(session, user, rows, objective: str) -> dict:
                               quantity=(0.0 if remaining <= 1e-9 else remaining))
         sold.append({"ticker": s["ticker"], "shares": round(s["shares"], 6),
                      "price": s["price"], "value_ils": round(s["value_ils"], 2),
-                     "tax_ils": round(s["tax_ils"], 2), "market": s["market"]})
+                     "tax_ils": round(s["tax_ils"], 2), "gain_ils": round(s["gain_ils"], 2),
+                     "market": s["market"]})
     spent = 0.0
     for b in plan["buys"]:
         if b["shares"] <= 0:
@@ -6228,7 +6262,7 @@ def _plan_sale(lots: list, shares: float) -> dict:
         at_s = at.isoformat() if hasattr(at, "isoformat") else str(at or "")
         return (at is None, at_s, str(_lot(r, "id") or ""))
     left = max(0.0, float(shares or 0))
-    legs, sold, gross, tax, price = [], 0.0, 0.0, 0.0, None
+    legs, sold, gross, tax, gain, price = [], 0.0, 0.0, 0.0, 0.0, None
     total = sum(float(_lot(r, "quantity") or 0) for r in lots)
     for r in sorted(lots, key=_age):
         if left <= 1e-9:
@@ -6241,10 +6275,12 @@ def _plan_sale(lots: list, shares: float) -> dict:
                                float(_lot(r, "cost_basis") or 0), _lot(r, "market"),
                                _lot(r, "meta"))
         legs.append((r, take))
+        gain += _sale_gain_ils(take, float(_lot(r, "current_price") or 0),
+                               float(_lot(r, "cost_basis") or 0), _lot(r, "market"), _lot(r, "meta"))
         gross, tax, sold, left = gross + g, tax + t, sold + take, left - take
         price = float(_lot(r, "current_price") or 0)
-    return {"legs": legs, "shares": sold, "gross": gross, "tax": tax, "price": price,
-            "full_exit": total - sold <= 1e-9}
+    return {"legs": legs, "shares": sold, "gross": gross, "tax": tax, "gain": gain,
+            "price": price, "full_exit": total - sold <= 1e-9}
 
 
 async def _sell_shares(session, user, rows_of_ticker: list, shares: float) -> dict:
@@ -6261,7 +6297,19 @@ async def _sell_shares(session, user, rows_of_ticker: list, shares: float) -> di
     for r, take in plan["legs"]:
         await update_position(session, user, str(r.id),
                               quantity=max(0.0, float(r.quantity or 0) - take))
-    return {k: plan[k] for k in ("shares", "gross", "tax", "price", "full_exit")}
+    return {k: plan[k] for k in ("shares", "gross", "tax", "gain", "price", "full_exit")}
+
+
+def _sale_gain_ils(qty: float, price: float, basis: float, market, meta) -> float:
+    """The SIGNED realised gain of a sale in ILS: (price - basis) x qty x rate.
+
+    PR 176.1 (BACKLOG T1): the ledger keeps it on every Sell leg so a loss can
+    offset gains in the same tax year (`tax_account.settle`). Same arithmetic as
+    `_sale_value_ils`, which keeps the per-sale tax a card estimates.
+    """
+    from app.services.fx import fx_rate, price_currency
+    rate = fx_rate(price_currency(market, meta))
+    return (float(price or 0) - float(basis or 0)) * float(qty or 0) * rate
 
 
 def _sale_value_ils(qty: float, price: float, basis: float, market, meta) -> tuple[float, float]:
@@ -6330,6 +6378,8 @@ async def _conservation_report(session, user, kind: str, rec_id: str,
         return {}
 
     tax = float(detail.get("tax_ils") or 0.0)
+    # PR 176.1: the year's tax account may refund (negative) or charge cash.
+    tax += float((detail.get("tax_offset") or {}).get("settled_ils") or 0.0)
     drift = nav_after - nav_before + tax
     if abs(drift) > max(_NAV_TOLERANCE_ILS, abs(nav_before) * 1e-6):
         book_after = _book_snapshot(rows_after)
@@ -6743,7 +6793,9 @@ async def _apply_held_cash(session: AsyncSession, user: User, rec: dict, spec: d
 async def apply_recommendation(session: AsyncSession, user: User, rec_id: str,
                                choice: str | None = None,
                                level: float | None = None,
-                               alloc: str | None = None) -> dict | None:
+                               alloc: str | None = None,
+                               include_held: bool = True,
+                               ticket_id: str | None = None) -> dict | None:
     """Accept = apply the recommendation to holdings/plan immediately.
 
     Sales don't just delete holdings — the net-of-tax proceeds are credited to a
@@ -6760,6 +6812,9 @@ async def apply_recommendation(session: AsyncSession, user: User, rec_id: str,
     # ("no longer applies") for a card that was plainly on screen.
     rec = next((r for r in (built.get("recommendations", [])
                             + built.get("more_recommendations", [])
+                            # PR 177b: the weekly ticket's own run passes False, so a
+                            # card its earlier legs put to rest is skipped, not run.
+                            + (((built.get("ticket") or {}).get("held") or []) if include_held else [])
                             # PR 102: a heads-up's one act option (D3).
                             + [h for h in built.get("headsups", []) if h.get("apply")])
                 if r["id"] == rec_id), None)
@@ -6844,6 +6899,7 @@ async def apply_recommendation(session: AsyncSession, user: User, rec_id: str,
                 session, user, _k2, rec_id, shares_before, ledger_before)
             out.update(await _conservation_report(
                 session, user, _k2, rec_id, nav_before, book_before, out))
+            await _journal(session, user, rec, spec, _k2, rec_id, out)
         return out
 
     if kind == "trim":
@@ -6861,7 +6917,8 @@ async def apply_recommendation(session: AsyncSession, user: User, rec_id: str,
             detail = {"sold": [spec["ticker"]], "shares": round(res["shares"], 6),
                       "price": float(res["price"] or 0), "gross_ils": round(res["gross"], 2),
                       "cash_added_ils": round(credited, 2),
-                      "tax_ils": round(res["tax"], 2), "full_exit": res["full_exit"]}
+                      "tax_ils": round(res["tax"], 2), "gain_ils": round(res["gain"], 2),
+                      "full_exit": res["full_exit"]}
             if spec.get("hold_after_sale") and res["shares"] > 0:
                 from app.services import buyback_hold as _bh
                 detail["buyback_hold"] = await _bh.record(
@@ -6888,7 +6945,7 @@ async def apply_recommendation(session: AsyncSession, user: User, rec_id: str,
             detail = {"sold": [spec["ticker"]], "shares": round(res["shares"], 6),
                       "price": float(res["price"] or 0), "gross_ils": round(res["gross"], 2),
                       "cash_added_ils": round(credited, 2), "tax_ils": round(res["tax"], 2),
-                      "full_exit": res["full_exit"],
+                      "gain_ils": round(res["gain"], 2), "full_exit": res["full_exit"],
                       "broker_note": "Tracked book updated — no brokerage order was placed."}
             from app.services import buyback_hold as _bh
             if spec.get("rule_type") in _bh.PROTECTIVE_EXITS and res["shares"] > 0:
@@ -6921,18 +6978,21 @@ async def apply_recommendation(session: AsyncSession, user: User, rec_id: str,
                 # second row's value outright.
                 same = [r for r in rows if r.ticker == tk and r.market == p.market]
                 shares = sum(float(r.quantity or 0) for r in same)
-                gross = tax = 0.0
+                gross = tax = gain = 0.0
                 for r in same:
                     g, t_ = _sale_value_ils(float(r.quantity or 0), float(r.current_price or 0),
                                             float(r.cost_basis or 0), r.market, r.meta)
                     gross += g
                     tax += t_
+                    gain += _sale_gain_ils(float(r.quantity or 0), float(r.current_price or 0),
+                                           float(r.cost_basis or 0), r.market, r.meta)
                 await delete_position(session, user, tk, p.market)
                 proceeds += (gross - tax)
                 tax_total += tax
                 sold.append({"ticker": tk, "shares": round(shares, 6),
                              "price": float(p.current_price or 0),
-                             "value_ils": round(gross, 2), "tax_ils": round(tax, 2)})
+                             "value_ils": round(gross, 2), "tax_ils": round(tax, 2),
+                             "gain_ils": round(gain, 2)})
         credited = await credit_cash(session, user, proceeds)
         detail = {"sold": sold, "cash_added_ils": round(credited, 2), "tax_ils": round(tax_total, 2)}
     elif kind == "fee_swap":
@@ -7100,7 +7160,24 @@ async def apply_recommendation(session: AsyncSession, user: User, rec_id: str,
         session, user, kind, rec_id, shares_before, ledger_before)
     conservation = await _conservation_report(
         session, user, kind, rec_id, nav_before, book_before, detail)
+    await _journal(session, user, rec, spec, kind, rec_id, detail, ticket_id=ticket_id)
     return {"applied": kind, "title": rec["title"], **detail, **conservation}
+
+
+async def _journal(session, user, rec: dict, spec: dict, kind: str, rec_id: str,
+                   detail: dict, ticket_id: str | None = None) -> None:
+    """PR 176.2: one decision-journal row per Accept that traded. Never raises."""
+    from app.services import decision_journal as dj
+    try:
+        row = await dj.record(
+            session, user, card_id=rec_id, kind=kind, title=str(rec.get("title") or ""),
+            reason=str(rec.get("action") or rec.get("line") or rec.get("why") or ""),
+            rule_type=(spec or {}).get("rule_type"), detail=detail, ticket_id=ticket_id)
+        if row is not None:
+            await session.commit()
+            detail["decision_id"] = str(row.id)
+    except Exception as exc:  # noqa: BLE001 -- the journal must not cost a trade
+        logger.warning("decision journal: %s (%s): %s", kind, rec_id, exc)
 
 
 async def _ledger_net(session, user) -> dict[str, float]:
@@ -7212,8 +7289,12 @@ async def _record_apply(session, user, kind: str, rec_id: str, detail: dict) -> 
             # the first leg rather than repeating it on each, so the ledger's tax
             # column still sums to what the card actually charged.
             tax = float(detail.get("tax_ils") or 0.0)
+            gain = detail.get("gain_ils")
             for i, s in enumerate(sells):
                 s.setdefault("tax_ils", tax if i == 0 else 0.0)
+                # PR 176.1: the same for the card's signed gain, when it reports one.
+                if gain is not None:
+                    s.setdefault("gain_ils", float(gain) if i == 0 else 0.0)
         buys: list[dict] = []
         if isinstance(detail.get("bought"), list):
             buys = [b for b in detail["bought"] if isinstance(b, dict)]
@@ -7221,8 +7302,12 @@ async def _record_apply(session, user, kind: str, rec_id: str, detail: dict) -> 
             buys = [{"ticker": detail["bought"], "shares": detail.get("shares") or 0,
                      "amount_ils": detail.get("value_ils") or 0,
                      "price": detail.get("price") or 0}]
-        await ledger.record_legs(session, user, sold=sells, bought=buys,
-                                 source=src, note=note)
+        settled = await ledger.record_legs(session, user, sold=sells, bought=buys,
+                                           source=src, note=note)
+        if settled.get("settled_ils"):
+            # The year's tax account moved cash (PR 176.1); the conservation
+            # check reads it as tax, and the reply shows it.
+            detail["tax_offset"] = settled
         await session.commit()
     except Exception as exc:  # noqa: BLE001 — bookkeeping must not cost a trade
         logger.warning("ledger: could not record %s (%s): %s", kind, rec_id, exc)
@@ -7407,6 +7492,8 @@ async def _apply_buy_funded(session: AsyncSession, user: User, spec: dict) -> di
             continue
         gross, tax = _sale_value_ils(shares, float(p.current_price or 0),
                                      float(p.cost_basis or 0), p.market, p.meta)
+        gain = _sale_gain_ils(shares, float(p.current_price or 0),
+                              float(p.cost_basis or 0), p.market, p.meta)
         remaining = float(p.quantity) - shares
         if remaining <= 0:
             await delete_position(session, user, p.ticker, p.market)
@@ -7419,7 +7506,7 @@ async def _apply_buy_funded(session: AsyncSession, user: User, spec: dict) -> di
         # ledger -- so GOOGL's funded sales are recorded as 2.0 and 1.0 shares.
         sold.append({"ticker": p.ticker, "shares": round(shares, 6),
                      "price": float(p.current_price or 0), "value_ils": round(gross, 2),
-                     "tax_ils": round(tax, 2)})
+                     "tax_ils": round(tax, 2), "gain_ils": round(gain, 2)})
 
     cash_before = await get_cash(session, user)
     # Spend only cash that exists. The card was built against an earlier book, so
@@ -7703,6 +7790,7 @@ async def _apply_core_to_basket(session: AsyncSession, user: User, spec: dict) -
             return
         gross, tax = _sale_value_ils(shares, px, float(p.cost_basis or 0.0),
                                      p.market, p.meta)
+        gain = _sale_gain_ils(shares, px, float(p.cost_basis or 0.0), p.market, p.meta)
         remaining = float(p.quantity) - shares
         if remaining <= 1e-9:
             await delete_position(session, user, p.ticker, p.market)
@@ -7715,7 +7803,8 @@ async def _apply_core_to_basket(session: AsyncSession, user: User, spec: dict) -
         # 0-share, 0-value sell (seen on production: SOXL and BND, 09-02, 09-06).
         sold.append({"ticker": p.ticker, "shares": round(shares, 6), "price": px,
                      "value_ils": round(gross, 2), "ils": round(gross, 2),
-                     "tax_ils": round(tax, 2), "full_exit": bool(full)})
+                     "tax_ils": round(tax, 2), "gain_ils": round(gain, 2),
+                     "full_exit": bool(full)})
 
     for leg in plan["legs"]:
         if leg["action"] == "sell":
@@ -7854,6 +7943,8 @@ async def _apply_fee_swap(session: AsyncSession, user: User, by_ticker: dict, sp
                          f"not sold. Your book is unchanged.")}
     gross, tax = _sale_value_ils(float(p.quantity), float(p.current_price or 0),
                                  float(p.cost_basis or 0), p.market, p.meta)
+    gain = _sale_gain_ils(float(p.quantity), float(p.current_price or 0),
+                          float(p.cost_basis or 0), p.market, p.meta)
     net_ils = max(0.0, gross - tax)
     await delete_position(session, user, sell_tk, p.market)
     native = net_ils / (fx_rate(ccy) or 1.0)  # ILS proceeds -> the buy's trading currency
@@ -7865,7 +7956,7 @@ async def _apply_fee_swap(session: AsyncSession, user: User, by_ticker: dict, sp
                         shares=qty, asset_class=spec.get("asset_class"))
     await session.commit()
     return {"swapped": True, "sold": [sell_tk], "bought": buy_tk.upper(),
-            "value_ils": round(net_ils, 2), "tax_ils": round(tax, 2)}
+            "value_ils": round(net_ils, 2), "tax_ils": round(tax, 2), "gain_ils": round(gain, 2)}
 
 
 def _provider_degraded(ph: dict) -> list[str]:

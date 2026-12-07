@@ -19,9 +19,11 @@ import re
 # Eran (D4): an actionable card must be worth acting on. Tax harvests are
 # measured in tax saved, everything else in shekels traded.
 MIN_TAX_SAVING_ILS = 50.0
-MIN_CARD_TRADE_ILS = 100.0
+# PR 177 (D155/D158, owner-approved 2026-12-06): 300 ILS or 1.5% of the book,
+# whichever is larger (was 100 ILS / 0.5%). A smaller trade card is a heads-up.
+MIN_CARD_TRADE_ILS = 300.0
 MIN_TRADE_ILS = MIN_CARD_TRADE_ILS          # deprecated alias (PR 116, L4)
-MIN_TRADE_PCT_OF_BOOK = 0.5
+MIN_TRADE_PCT_OF_BOOK = 1.5
 
 # Kinds whose `est_amount` is the size of the trade Accept makes. A card that
 # only edits a plan or a rule is not sized in shekels and has no floor.
@@ -35,7 +37,7 @@ _KV_PREFIX = "headsups_dismissed:"
 
 
 def min_trade_ils(nav: float) -> float:
-    """The card's own minimums: 100 ILS or 0.5% of the book, whichever is larger
+    """The card's own minimums: 300 ILS or 1.5% of the book, whichever is larger
     (PR 104d: both are settings). The floor actually applied is
     `thresholds.card_floor_ils`, which also never goes under the funded minimum."""
     from app.services import thresholds

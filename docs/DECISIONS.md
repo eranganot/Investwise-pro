@@ -117,7 +117,7 @@
   (the agent key keeps writing). The daily smoke's cloud environment holds it as `IW_SMOKE_KEY`; never the agent key,
   which can accept cards and change rules, and never in a task's text. *Why:* owner, 2026-10-24 (D-1: a daily smoke at
   08:30, message on FAIL only); a key that runs unattended every day should not be able to trade. → D-1
-- **D130 · 2026-10-24 · The optimiser ranks by the amount at the bar and holds the book against SPY on one card.**
+- **D130 · 2026-10-24 · The optimiser ranks by the amount at the bar and holds the book against SPY on one card.** *(Ranking superseded by D152, 2026-12-02; the card stays.)*
   Each step of the book optimiser ranks candidates by the amount reached at the goal's confidence bar with the rules as
   armed (a change counts at +2% of today's amount, A2r's bar), not by goal odds; it also measures the all-core book (no
   sleeves). Today shows one card, "Your book vs the S&P 500: X%/yr vs Y%/yr at your bar", listing every single change
@@ -224,6 +224,74 @@
   must fail on HEAD. Validate the instrument before believing the number.
 - **D36 · 2026-10-07 (PR 104c.1) · `conftest.py` fails the run on any unregistered skip; caches have TTL settings tests can zero.**
 - **D37 · 2026-10-05 (PR 94) · CI cancels duplicate runs for the same SHA.**
+- **D159 · 2026-12-06 (PR 178) · A routine card shows its cost; a losing family and an over-budget quarter wait.**
+  Owner 2026-12-06 (PR 178 choices): the benefit test is the FAMILY TRACK RECORD, not a per-card forecast: a routine
+  card whose family (`decision_journal.family_of`) has at least 10 decisions scored at +20 trading days and lost money
+  after tax against not making them is held with that record as the reason, and stays acceptable. Every routine card
+  that trades an amount carries `cost` = tax read against this year's net realised gain (`tax_account.marginal_tax`:
+  a gain inside this year's losses costs nothing) + an estimated 0.05% spread, shown on the card. Routine turnover is
+  budgeted at 4x the book a quarter (sum of non-exit decisions since the quarter began); past it, routine cards wait
+  for the next quarter and protective exits still run. Settings: `turnover_budget_x` (0 = off),
+  `track_record_min_scored`. The plan's "drop a leg under 2x its cost" is replaced by the track record (the owner's
+  choice: a forecast of benefit is the number the cards already overstate). A rebalance band is armed at the width the
+  tuner would choose (`advanced_rules.band_width_for`, C45). → PR 178
+- **D158 · 2026-12-06 (PR 177) · Urgent trades now; routine trades on one weekly ticket, with a rest after each.**
+  Owner 2026-12-06: "daily and weekly, depends on the urgency"; defaults approved with D155. URGENT = a protective exit
+  (stop-loss, trailing stop, profit-protect, trend break), the drawdown guard, a full sale a stop asked for
+  (`sell_position`), a decision about a fired rule (`rule_vs_sleeve`): shown at once, never held. ROUTINE = every other
+  card that changes a holding: held until the weekly ticket (Sunday 20:00 Israel time, open 28 hours), and in the
+  window it still rests if the same card was accepted, or a ticker would be traded the other way, in the last 10
+  trading days (protective exits never cause a rest). Cards that change no holding pass. A held card is served under
+  `ticket.held` with its reason and date and stays acceptable. All four are settings (`ticket_weekday`, `ticket_hour`,
+  `ticket_open_hours` (168 = off), `cooldown_trading_days`); the card minimum becomes 300 ILS / 1.5% of the book.
+  Netting the week's cards into one set of trades is not in this PR (BACKLOG TQ). → PR 177
+- **D157 · 2026-12-06 (PR 176.2) · Every accepted trade is a decision, scored against not making it.** One `decisions`
+  row per Accept that traded (card, family, plan fingerprint, legs). Families: exit, band, realign, sleeve, cash, idea,
+  plan, other (`decision_journal.family_of`; a trim is an exit unless a band or cap rule made it). Score at +5/+20/+60
+  trading days: sum over legs of side x value x (P_ils(t+h)/P_ils(t0) - 1), buys +, sells -, prices in shekels; after
+  tax = effect - the tax the decision paid; SPY in shekels over the same days is the yardstick. Nightly job 22:40 UTC.
+  Backfill from the ledger from 2026-10-23 (one decision per card note, else per source and minute), run once on the
+  first read. Plan > Did it work? shows it. → PR 176.2
+- **D156 · 2026-12-06 (PR 176.1) · Realised losses offset realised gains within the calendar year.** Owner, 2026-12-06:
+  "the model should offset gains and losses" (BACKLOG T1). Each sale still pays CGT on its own gain when it happens (card
+  estimates are unchanged), and every Sell leg keeps its signed gain (`transactions.gain_ils`). After any accept that
+  sells, `tax_account.settle` nets the year: owed = cgt x max(0, net gain); the difference from what was charged is
+  refunded (or charged) to cash as one `tax_offset` CASH Adjust leg of value 0 (never a deposit). No carry-forward of a
+  net loss into the next year (not decided). Legs before PR 176.1 read their gain back from their tax, so 2026's earlier
+  losses cannot be recovered. → PR 176.1
+- **D155 · 2026-12-06 · The trade-quality plan (PR 175-180) is the active order of work.** From the 2026-12-06 review
+  of Sep 4 - Dec 4 (`docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md`): honest scoreboard (175), decision journal (176),
+  one trade ticket per cycle with urgent/routine tiers (177), cost-aware legs + turnover budget (178), plan changes
+  with a record and a cost (179), drawdown budget beside the goal (180). Owner approved the defaults: routine ticket
+  Sunday 20:00 Israel time; minimum leg max(300 ILS, 1.5% of NAV); 10 trading days cooldown and re-entry wait;
+  turnover budget 4x NAV a quarter; 30-day minimum between plan reshapes (one-tap override, logged); drawdown budget
+  20%, and it wins over the 30%/yr goal when they conflict; the 70% leveraged ceiling is revisited after PR 180.
+  The book is a model book (not mirrored at a broker). → PR 175-180
+- **D154 · 2026-12-06 (PR 175) · The account chart's benchmark is SPY in shekels.** The account line is the ILS NAV,
+  so the benchmark is SPY's close x USD/ILS (`ILS=X`, nearest earlier FX within 3 days), chained over the same
+  measured steps. With no FX history the line is withheld, never drawn in dollars. Both lines report their worst fall
+  from a high (`max_drawdown_pct`). Measured 2026-09-04 -> 12-04: account -13.15%, SPY in dollars -5.2% (what the
+  chart drew), SPY in shekels +2.6%. → PR 175
+- **D153 · 2026-12-03 (PR 174) · An unbought sleeve is bought with its own stocks, and funding sells what is over
+  the plan's weight for a name first.** (1) For the class rebalance only (its card and its Accept), every sleeve ticker
+  held below its target by a trade's worth has that gap moved from its class into Cash: the money waits for the sleeve's
+  own buys (Plan -> Fund sleeves) and is never spent on core funds (`book_target.park_unfunded_sleeves`). `/mix`, funding
+  and the Plan tab keep the plan's target. (2) Sleeve funding (`_fund_sleeve`, `fund_plan`) passes the plan's weight for
+  every name (`plan_ticker_targets`) to `plan_funding`: a name over it sells first, only down to it, and a name under it
+  is not sold; a sleeve ticker above its own target may give up the excess (not the sleeve's money). `plan_funding` counts
+  a name's excess over plan as budget even when its class is not over. *Why:* owner, 2026-12-03 ("yes! do it now"),
+  after QM5's picks arrived unbought and the app bought JEPI/SCHD/SMH, offered "Buy Equities ~2,300 e.g. VTI", fired
+  three sell bands on those same names, and planned to fund the sleeve by selling all of HYG (under plan). -> PR 174
+- **D152 · 2026-12-02 (PR 173) · The book optimiser ranks by goal chance again; the amount at the bar only breaks a
+  tie. Supersedes D130's ranking (the one "Your book vs the S&P 500" card stays).** D130 ranked by the amount at the 65%
+  bar because every book then read 0.1-1.2% goal chance. With the sleeves the chance now separates books (0% to over 10%),
+  and the amount ranking accepted a step taking it 2.9% -> 0.0% for ~1,014 at the bar (run 2026-12-02 05:11). Now
+  (`book_optimizer._judge`): a change counts when it raises the goal chance by `optimizer_min_step_pts` (default 1.0, was
+  0.5 -- the same pair of books moved 0.3-0.8 points between windows, measured live) and is ranked by those points; with
+  the chance flat, by 2% or more at the bar; a change that costs 1 point of goal chance or more is never offered. Every
+  option is compared with the held book from its own solve, and the card states its goal chance. A result measured on
+  rules no longer armed is not shown, and the nightly pass applies the owner's thresholds. *Why:* owner, 2026-12-02,
+  "ok, fix it", after the card proposed undoing the book he set the night before. -> PR 173
 - **D151 · 2026-11-30 (PR 168) · Quality Momentum 5 is a live sleeve; a stock ranking skips a few unpriced names; the
   market map names every fund.** Owner reversed D133 for this one ranking ("build it live"): alone it trails SPY (13.8 vs
   15.4%/yr over 10 years), but beside a leveraged Nasdaq sleeve it raises the goal's odds (Trend-Filtered Leveraged Nasdaq

@@ -336,6 +336,42 @@ async def book_target(session, user, objective: str) -> dict:
     return out
 
 
+def park_unfunded_sleeves(bt: dict, weights: dict[str, float], nav: float,
+                          min_ils: float) -> dict:
+    """PR 174: a sleeve's unbought share is that sleeve's to buy, not the core's. Pure.
+
+    Seen live 2026-12-03: Quality Momentum 5 got its five stocks (24% of the book) and
+    held none of them. The book target counts that 24% as Equities, so the class
+    rebalance read Equities 12 points under and (a) the "rebalance the whole book" card,
+    accepted at 10:14, bought JEPI, SCHD and SMH with it, and (b) a "Buy Equities ~2,300,
+    e.g. VTI" card followed -- while those same buys put JEPI, SCHD and SMH over their
+    plan weights and their own band rules fired "sell". The core was standing in for a
+    sleeve, and the two halves of the app argued.
+
+    So, for the class REBALANCE only (card and Accept): every sleeve ticker held below its
+    managed target by a trade's worth has the gap moved from its class into Cash -- the
+    money waits for the sleeve's own buys (Plan -> Fund sleeves). The target still sums to
+    1.0. `/mix`, funding and the Plan tab keep the plan's target. Returns `bt` itself when
+    nothing is unfunded."""
+    gaps: dict[str, float] = {}
+    for tk, w in (bt.get("managed_sleeve_targets") or {}).items():
+        gap = float(w or 0.0) - float((weights or {}).get(str(tk).upper(), 0.0) or 0.0)
+        if nav and gap * nav >= float(min_ils):
+            gaps[str(tk).upper()] = gap
+    if not gaps:
+        return bt
+    by_cls = sleeve_class_mix(gaps)
+    tgt, sl = dict(bt["target"]), dict(bt.get("sleeves") or {})
+    for c, w in by_cls.items():
+        tgt[c] = max(0.0, float(tgt.get(c, 0.0)) - w)
+        sl[c] = max(0.0, float(sl.get(c, 0.0)) - w)
+    parked = sum(by_cls.values())
+    tgt["Cash"] = float(tgt.get("Cash", 0.0)) + parked
+    return {**bt, "target": _round_mix(tgt), "sleeves": _round_mix(sl),
+            "unfunded_sleeves": {k: round(v, 4) for k, v in sorted(gaps.items())},
+            "unfunded_pct": round(parked, 4)}
+
+
 def explain(bt: dict, cls: str) -> str:
     """One line naming where a class's target came from. For card copy.
 

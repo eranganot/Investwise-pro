@@ -91,6 +91,30 @@ def score_mix(max_drift_pts: float, band_pts: float) -> float:
     return band_score(max_drift_pts, band_pts)
 
 
+async def _stop_due(session, user, held: list[str]) -> list[str]:
+    """The held tickers the exit policy gives a stop: role "sleeve" (D132, D141)."""
+    try:
+        from app.services import leveraged_ceiling as lc
+        from app.services import sleeve_service as sv
+        from app.services.protection_manager import role_of
+        sleeve_tk = {t.upper() for t in await sv.sleeve_tickers(session, user)}
+        return [t for t in held if role_of(t, sleeve_tk, lc.is_geared(t)) == "sleeve"]
+    except Exception:  # noqa: BLE001 -- unknown roles: judge every holding, as before
+        logger.warning("exit roles unavailable for the health score", exc_info=True)
+        return list(held)
+
+
+async def _planned_pct(session, user) -> dict[str, float]:
+    """Ticker -> what the plan asks for, in percent of the book (sleeves + core)."""
+    try:
+        from app.services.recommendations import plan_ticker_targets
+        return {str(t).upper(): float(w or 0.0) * 100.0
+                for t, w in (await plan_ticker_targets(session, user)).items()}
+    except Exception:  # noqa: BLE001 -- no plan weights: the plan-wide limit alone, as before
+        logger.warning("plan weights unavailable for the health score", exc_info=True)
+        return {}
+
+
 def score_rules(protected: int, holdings: int, waiting: int) -> float:
     """Share of holdings with a stop, less 25 per fired rule still waiting."""
     cover = (protected / holdings) if holdings else 1.0
@@ -210,20 +234,35 @@ async def plan_health(session, user) -> dict | None:
     rules = [r for r in await list_rules(session, user) if r.get("active")]
     protected = {str(r["ticker"]).upper() for r in rules if r.get("rule_type") in _PROTECTIVE}
     held = [t for t in vals if t != "CASH"]
-    covered = sum(1 for t in held if t in protected)
+    # PR 172: only the holdings the owner's exit policy gives a stop are counted --
+    # a sleeve or 2x/3x holding (D132); core funds take none (the bands and the
+    # drawdown guard protect them) and a T-bill fund takes none (D141). Counting
+    # every holding scored the book 20 for following its own policy (live
+    # 2026-12-01: "1 of 5 holdings have a stop" -- the 1 being the only one due).
+    needs = await _stop_due(session, user, held)
+    covered = sum(1 for t in needs if t in protected)
     waiting = sum(1 for r in rules if r.get("triggered"))
-    s_rules = score_rules(covered, len(held), waiting)
+    s_rules = score_rules(covered, len(needs), waiting)
     out_parts["rules"] = {"score": round(s_rules),
-                          "detail": f"{covered} of {len(held)} holdings have a stop; "
-                                    f"{waiting} fired rule{'s' if waiting != 1 else ''} waiting"}
+                          "detail": (f"{covered} of {len(needs)} holding{'s' if len(needs) != 1 else ''} "
+                                     f"that take a stop have one; {waiting} fired rule"
+                                     f"{'s' if waiting != 1 else ''} waiting")}
 
     # ---- concentration ---------------------------------------------------
     limit = float(effective_caps(plan)["concentration_cap"]) * 100.0
-    top = max(vals.items(), key=lambda kv: kv[1], default=(None, 0.0))
+    # PR 172 (D150, "plan wins"): a name the plan asks for at more than the
+    # plan-wide cap is judged against its planned weight, as the trim card and
+    # funding already judge it. Live 2026-12-01: "BIL 57.0% vs your 35% limit"
+    # scored 0 while the plan asked for BIL at 59%.
+    planned = await _planned_pct(session, user)
+    lims = {t: max(limit, planned.get(t.upper(), 0.0)) for t in vals}
+    top = max(vals.items(), key=lambda kv: kv[1] / nav * 100.0 - lims[kv[0]], default=(None, 0.0))
     top_pct = top[1] / nav * 100.0
-    s_conc = score_concentration(top_pct, limit)
+    top_lim = lims.get(top[0], limit) if top[0] else limit
+    s_conc = score_concentration(top_pct, top_lim)
+    _why = "its planned weight" if top_lim > limit else "your limit"
     out_parts["concentration"] = {"score": round(s_conc),
-                                  "detail": f"{top[0]} {top_pct:.1f}% vs your {limit:g}% limit"}
+                                  "detail": f"{top[0]} {top_pct:.1f}% vs {_why} {top_lim:g}%"}
 
     # ---- cash ------------------------------------------------------------
     floor = float(cash_target_amount_ils(nav, objective, plan))

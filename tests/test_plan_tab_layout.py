@@ -12,14 +12,16 @@ HTML = (Path(__file__).resolve().parents[1] / "app" / "static_app" / "index.html
 
 def _section(id_: str) -> str:
     start = HTML.index(f'<div id="{id_}"')
-    nxt = [HTML.find(f'<div id="{k}"', start + 1) for k in ("plan-goal", "plan-mix", "plan-explore")]
+    nxt = [HTML.find(f'<div id="{k}"', start + 1) for k in ("plan-goal", "plan-mix", "plan-work", "plan-explore")]
     ends = [i for i in nxt if i > start] + [HTML.index("</section>", start)]
     return HTML[start:min(ends)]
 
 
-def test_three_sub_tabs():
-    seg = HTML[HTML.index('id="planSeg"'):HTML.index('id="planSeg"') + 600]
-    assert re.findall(r"planTab\('(\w+)'\)", seg) == ["goal", "mix", "explore"]
+def test_four_sub_tabs():
+    # PR 176.2: "Did it work?" -- the decision journal -- is the fourth.
+    seg = HTML[HTML.index('id="planSeg"'):HTML.index('id="planSeg"') + 700]
+    assert re.findall(r"planTab\('(\w+)'\)", seg) == ["goal", "mix", "explore", "work"]
+    assert 'id="workBox"' in _section("plan-work")
 
 
 def test_each_block_is_in_its_sub_tab():

@@ -6,8 +6,10 @@ The sleeve plan's wave 5 (owner-approved; design 2026-10-18 in SLEEVE_OVERLAP_PL
 each step tries adding every catalogue strategy (never a same-bet look-alike of what is held, never Explore-only)
 and removing each sleeve. Every candidate is scored beside the current book in ONE solve, so both read the same
 price window (PR 135c). The best candidate is then re-sized by the goal model's own proposal and re-checked. A step
-is kept only when it raises the goal chance by `optimizer_min_step_pts` or more and the chance of halving stays
-within `halve_limit_pct` (or no higher than today's, when today's is already over it). At most `MAX_STEPS` steps.
+is kept only when it raises the goal chance by `optimizer_min_step_pts` or more -- or, the chance flat, adds 2% at the
+confidence bar -- and the chance of halving stays within `halve_limit_pct` (or no higher than today's, when today's
+is already over it). No step may cost GOAL_DROP_GUARD_PTS of goal chance (PR 173, D152; `_judge`). At most
+`MAX_STEPS` steps.
 
 **Step B -- protection and core**: the best book through the full solve -- the protection retune against the halving
 limit and the core choice -- reported beside it (their own cards act on them after the next solve).
@@ -29,7 +31,8 @@ logger = logging.getLogger("investwise")
 
 KV_PREFIX = "book_optimizer:"
 MAX_STEPS = 3
-MIN_STEP_PTS = 0.5                 # default; the setting is `optimizer_min_step_pts`
+MIN_STEP_PTS = 1.0                 # default; the setting is `optimizer_min_step_pts`. PR 173: was 0.5,
+                                   # under the 0.3-0.8 pt window noise measured on one pair live 2026-12-02
 NOMINAL_NAV = 10_000.0             # an empty book's stand-in amount (a %/yr goal is scale-free)
 
 
@@ -65,22 +68,48 @@ def candidates(current: dict[str, float], corr: dict | None, *, cash_floor_pct: 
 
 
 def _amount_step_pct() -> float:
-    """C29: a change counts when it adds this share of today's amount at the bar (A2r's bar)."""
+    """C29: with the goal chance unchanged, a change counts when it adds this share of the
+    amount at the bar (A2r's bar). PR 173: measured live 2026-12-02, the same pair of books
+    scored in four windows moved their amount gap by at most ~0.6% of the amount, so 2% is
+    above the noise once both books come from one solve."""
     from app.services.frontier_service import RETUNE_MATERIAL_AMOUNT_PCT
     return float(RETUNE_MATERIAL_AMOUNT_PCT)
 
 
-def _gain(b: dict, a: dict, min_step: float) -> tuple[float, bool, str]:
-    """C29 (owner, 2026-10-24: the book is held against SPY): a step is ranked by the
-    amount it adds at the confidence bar, rules as armed -- the goal chance reads
-    ~0.1-1% for every book on this goal and never separated them. A row without the
-    amount (a stand-in) falls back to the goal chance and `optimizer_min_step_pts`."""
+GOAL_DROP_GUARD_PTS = 1.0   # PR 173 (D152): no change may cost this much goal chance or more
+
+
+def _judge(b: dict, a: dict, min_step: float) -> dict:
+    """PR 173 (D152, owner 2026-12-02, supersedes D130's ranking): how a change compares
+    with its baseline from the SAME solve. Pure.
+
+    The goal chance comes first again. D130 ranked by the amount at the bar because every
+    book read 0.1-1.2% then; once the sleeves made the chance differ (0% to over 10%), that
+    ranking accepted a step taking it 3.0% -> 0.0% for ~1,000 more at the bar (live
+    2026-12-02, stored optimiser run 05:11). So:
+      * tier 2 -- the chance rises by `min_step` or more: ranked by the points it adds;
+      * tier 1 -- the chance is flat (under `min_step` up, under GOAL_DROP_GUARD_PTS down):
+        the amount at the bar breaks the tie, and counts from `_amount_step_pct()`;
+      * tier 0 -- the chance falls by GOAL_DROP_GUARD_PTS or more: never offered, whatever
+        it adds at the bar.
+    A row without the amount (a stand-in) can only be tier 2 or 0."""
+    goal = float(a["p_goal_pct"]) - float(b["p_goal_pct"])
     ab, aa = b.get("amount_at_confidence"), a.get("amount_at_confidence")
-    if ab and aa is not None:
-        g = float(aa) - float(ab)
-        return g, g / float(ab) * 100.0 >= _amount_step_pct(), "amount"
-    g = float(a["p_goal_pct"]) - float(b["p_goal_pct"])
-    return g, g >= min_step, "p_goal"
+    amount = (float(aa) - float(ab)) if (ab and aa is not None) else None
+    amount_pct = (amount / float(ab) * 100.0) if amount is not None else None
+    if goal >= min_step:
+        tier, material = 2, True
+    elif goal <= -GOAL_DROP_GUARD_PTS:
+        tier, material = 0, False
+    else:
+        tier = 1
+        material = amount_pct is not None and amount_pct >= _amount_step_pct()
+    ap = amount_pct if amount_pct is not None else 0.0
+    key = (tier, goal, ap) if tier == 2 else (tier, ap, goal)   # the other number breaks a tie
+    return {"goal_pts": round(goal, 2), "amount_ils": (round(amount, 2) if amount is not None else None),
+            "amount_pct": (round(amount_pct, 2) if amount_pct is not None else None),
+            "tier": tier, "material": material, "key": key,
+            "basis": "p_goal" if tier == 2 or amount is None else "amount"}
 
 
 def _ok_halve(after: float | None, before: float | None, limit: float) -> bool:
@@ -133,37 +162,45 @@ async def optimize(session, user) -> dict:
             if not got:
                 continue
             b, a = got
-            gain, material, basis = _gain(b, a, min_step)
+            j = _judge(b, a, min_step)
             ok_h = _ok_halve(a.get("p_halve_pct"), b.get("p_halve_pct"), limit)
             if step_no == 0:
                 # C29: every single change measured from the book as held, for the review card.
-                singles.append({"kind": c["kind"], "sleeve": c["sleeve"], "book": c["book"], "basis": basis,
-                                "gain": round(gain, 2), "material": bool(material), "within_halving": bool(ok_h),
+                # PR 173: with ITS OWN baseline -- the held book from the same solve.
+                singles.append({"kind": c["kind"], "sleeve": c["sleeve"], "book": c["book"], "basis": j["basis"],
+                                "gain": j["amount_ils"], "goal_pts": j["goal_pts"], "tier": j["tier"],
+                                "key": list(j["key"]), "material": bool(j["material"]),
+                                "within_halving": bool(ok_h),
                                 "before": {k: b.get(k) for k in _ROW_KEYS},
                                 "after": {k: a.get(k) for k in _ROW_KEYS}})
             if c["kind"] == "remove_all":
                 continue
-            if material and ok_h:
-                if best is None or gain > best["gain"]:
-                    best = {**c, "gain": gain, "adds": adds, "after": a, "before": b}
+            if j["material"] and ok_h:
+                if best is None or j["key"] > best["key"]:
+                    best = {**c, "key": j["key"], "adds": adds, "after": a, "before": b}
         if best is None:
             break
         # Re-size the winning set the way the goal model would, and keep that if it is at least as good.
+        # PR 173: "as good" compares each book with its own baseline (C43: two solves, two windows).
         book = best["book"]
         prop = {k: float(v) for k, v in (best["after"].get("proposed") or {}).items() if k in book}
         if prop and prop != book:
             got = await pair(current, prop, best["adds"])
-            if got and _gain(best["after"], got[1], 0.0)[0] >= 0 \
-                    and _ok_halve(got[1].get("p_halve_pct"), got[0].get("p_halve_pct"), limit):
-                book, best["after"] = prop, got[1]
-                if step_no == 0:
-                    sb = next((x for x in singles if x["kind"] == best["kind"] and x["sleeve"] == best["sleeve"]), None)
-                    if sb is not None:
-                        sb.update(book=prop, resized=True, after={k: got[1].get(k) for k in _ROW_KEYS},
-                                  gain=round(_gain(got[0], got[1], min_step)[0], 2))
+            if got:
+                jr = _judge(got[0], got[1], min_step)
+                if jr["material"] and jr["key"] >= best["key"] \
+                        and _ok_halve(got[1].get("p_halve_pct"), got[0].get("p_halve_pct"), limit):
+                    book, best["before"], best["after"], best["key"] = prop, got[0], got[1], jr["key"]
+                    if step_no == 0:
+                        sb = next((x for x in singles if x["kind"] == best["kind"] and x["sleeve"] == best["sleeve"]),
+                                  None)
+                        if sb is not None:
+                            sb.update(book=prop, resized=True, before={k: got[0].get(k) for k in _ROW_KEYS},
+                                      after={k: got[1].get(k) for k in _ROW_KEYS}, gain=jr["amount_ils"],
+                                      goal_pts=jr["goal_pts"], tier=jr["tier"], key=list(jr["key"]))
+        jb = _judge(best["before"], best["after"], min_step)
         steps.append({"kind": best["kind"], "sleeve": best["sleeve"], "book": book,
-                      "goal_pts": round(float(best["after"]["p_goal_pct"]) - float(best["before"]["p_goal_pct"]), 2),
-                      "gain": round(_gain(best["before"], best["after"], min_step)[0], 2),
+                      "goal_pts": jb["goal_pts"], "gain": jb["amount_ils"],
                       "after": {k: best["after"].get(k) for k in ("p_goal_pct", "p_halve_pct", "amount_at_confidence",
                                                                   "roi_at_confidence_pct")}})
         current = book
@@ -184,45 +221,82 @@ async def optimize(session, user) -> dict:
             "after": {k: fin_after.get(k) for k in keys} if fin_after and fin_after.get("ok") else None,
             "protection": (fin_after or {}).get("protection"), "core": (fin_after or {}).get("core"),
             "converged": len(steps) < MAX_STEPS,
-            "review": _review(singles, steps, held, current, fin_before, fin_after, start["scores"][0])}
+            "review": _review(singles, steps, held, current, fin_before, fin_after, start["scores"][0], min_step),
+            "rules_fp": await rules_fingerprint(session, user)}
 
 
 _ROW_KEYS = ("p_goal_pct", "p_halve_pct", "amount_at_confidence", "roi_at_confidence_pct")
 
 
-def _review(singles, steps, held, best_book, fin_before, fin_after, start_row) -> dict:
-    """C29: the book against the index, and every measured change ranked by what it adds at the bar.
+async def rules_fingerprint(session, user) -> str:
+    """PR 173: the armed rules the result was measured with -- the goal model replays them.
 
-    Each option is measured alone against the book as held (one solve, one window), so the
-    numbers are not additive; the combined set is its own option. Pure."""
+    Seen live 2026-12-02: the 05:11 run scored the book with the SMH trailing stop armed
+    (goal chance 3.0%); the owner paused it at 05:46, the same book then measured 10.5%,
+    and Today kept showing the 05:11 numbers. A card measured on rules that are no longer
+    the user's is not shown (`card`)."""
+    import hashlib
+
+    from sqlalchemy import select
+
+    from app.models.tables import TradingRule
+    rows = (await session.scalars(select(TradingRule).where(TradingRule.subject == user.email,
+                                                            TradingRule.active.is_(True)))).all()
+    parts = sorted(f"{r.id}|{r.rule_type}|{r.ticker}|{float(r.level or 0.0):.6f}|{r.mode}" for r in rows)
+    return hashlib.sha1("\n".join(parts).encode()).hexdigest()[:16]
+
+
+def _review(singles, steps, held, best_book, fin_before, fin_after, start_row, min_step: float = MIN_STEP_PTS) -> dict:
+    """C29: the book against the index, and every measured change, best first.
+
+    PR 173 (D152): best first means the goal chance first, the amount at the bar only to
+    break a tie (`_judge`), and a change that costs GOAL_DROP_GUARD_PTS of chance is never
+    an option. Each option carries the baseline FROM ITS OWN SOLVE: the card used to draw
+    every arrow from the final solve's baseline while the option came from another solve,
+    and a ~1,000 window difference read as gain (C43). Each option is measured alone
+    against the book as held, so the numbers are not additive; the combined set is its own
+    option. Pure."""
     base = fin_before or start_row or {}
     opts = []
     for x in singles:
-        if x["kind"] == "remove_all" or not (x["material"] and x["within_halving"]) or x["basis"] != "amount":
+        if x["kind"] == "remove_all" or not (x["material"] and x["within_halving"]):
             continue
         opts.append({"kind": "sleeve", "move": x["kind"], "sleeve": x["sleeve"], "book": x["book"],
-                     "resized": bool(x.get("resized")), "gain_ils": x["gain"], **x["after"]})
-    if len(steps) > 1 and fin_after and fin_after.get("ok") and fin_after.get("amount_at_confidence") \
-            and base.get("amount_at_confidence"):
-        g = float(fin_after["amount_at_confidence"]) - float(base["amount_at_confidence"])
-        if g > 0:
+                     "resized": bool(x.get("resized")), "gain_ils": x.get("gain"), "goal_pts": x.get("goal_pts"),
+                     "tier": x.get("tier"), "key": x.get("key"), "before": x.get("before"), **x["after"]})
+    if len(steps) > 1 and fin_before and fin_after and fin_after.get("ok"):
+        j = _judge(fin_before, fin_after, min_step)
+        if j["material"]:
             opts.append({"kind": "sleeve", "move": "set", "sleeve": None, "book": best_book,
                          "steps": [{"kind": s["kind"], "sleeve": s["sleeve"]} for s in steps],
-                         "gain_ils": round(g, 2), **{k: fin_after.get(k) for k in _ROW_KEYS}})
+                         "gain_ils": j["amount_ils"], "goal_pts": j["goal_pts"], "tier": j["tier"],
+                         "key": list(j["key"]), "before": {k: fin_before.get(k) for k in _ROW_KEYS},
+                         **{k: fin_after.get(k) for k in _ROW_KEYS}})
     pr = (fin_before or {}).get("protection") or {}
     ch = pr.get("changes") or {}
     cur_a, best_a = pr.get("current_amount_at_confidence"), pr.get("best_amount_at_confidence")
     if pr.get("material") and cur_a and best_a and float(best_a) > float(cur_a) \
             and (ch.get("widen") or ch.get("pause_rule_ids") or ch.get("guard") or ch.get("guard_settings")):
-        opts.append({"kind": "protection", "changes": ch, "gain_ils": round(float(best_a) - float(cur_a), 2),
-                     "p_goal_pct": pr.get("best_p_goal_pct"), "p_halve_pct": pr.get("best_p_halve_pct"),
-                     "amount_at_confidence": best_a, "roi_at_confidence_pct": pr.get("best_roi_at_confidence_pct")})
-    opts.sort(key=lambda o: -float(o.get("gain_ils") or 0.0))
+        p_before = {"p_goal_pct": base.get("p_goal_pct"), "p_halve_pct": base.get("p_halve_pct"),
+                    "amount_at_confidence": cur_a, "roi_at_confidence_pct": base.get("roi_at_confidence_pct")}
+        p_after = {"p_goal_pct": pr.get("best_p_goal_pct"), "p_halve_pct": pr.get("best_p_halve_pct"),
+                   "amount_at_confidence": best_a, "roi_at_confidence_pct": pr.get("best_roi_at_confidence_pct")}
+        if p_before["p_goal_pct"] is not None and p_after["p_goal_pct"] is not None:
+            j = _judge(p_before, p_after, min_step)
+        else:
+            j = {"tier": 1, "key": (1, (float(best_a) - float(cur_a)) / float(cur_a) * 100.0, 0.0), "goal_pts": None}
+        if j["tier"] > 0:
+            opts.append({"kind": "protection", "changes": ch, "gain_ils": round(float(best_a) - float(cur_a), 2),
+                         "goal_pts": j["goal_pts"], "tier": j["tier"], "key": list(j["key"]), "before": p_before,
+                         **p_after})
+    opts.sort(key=lambda o: tuple(-float(v) for v in (o.get("key") or (0, 0, 0))))
     all_core = next((x for x in singles if x["kind"] == "remove_all"), None)
     return {"before": {k: base.get(k) for k in _ROW_KEYS}, "benchmark": base.get("benchmark"),
             "options": opts[:5], "measured": len(singles),
-            "all_core": ({**all_core["after"], "gain_ils": all_core["gain"]} if all_core else None),
-            "amount_step_pct": _amount_step_pct()}
+            "all_core": ({**all_core["after"], "gain_ils": all_core["gain"], "goal_pts": all_core.get("goal_pts")}
+                         if all_core else None),
+            "amount_step_pct": _amount_step_pct(), "min_step_pts": min_step,
+            "goal_drop_guard_pts": GOAL_DROP_GUARD_PTS}
 
 
 async def load(session, user) -> dict:
@@ -259,8 +333,13 @@ async def refresh_all(session) -> dict:
     users = list((await session.scalars(
         select(User).join(Plan, Plan.user_id == User.id).where(Plan.target_roi_pct.is_not(None)))).all())
     done = failed = 0
+    from app.services import thresholds
+    from app.services.plan_service import get_plan
     for user in users:
         try:
+            # PR 173: the owner's own thresholds (optimizer_min_step_pts ...) -- a request
+            # sets them in `acting_user`; the nightly pass used to run on the defaults.
+            thresholds.use(await get_plan(session, user))
             r = await refresh(session, user)
             done += 1 if r.get("stored") else 0
             failed += 0 if r.get("stored") else 1
@@ -374,6 +453,8 @@ async def card(session, user) -> list[dict]:
     held = {s.strategy_id: float(s.sleeve_pct or 0.0) for s in await sv.list_sleeves(session, user)}
     if {k: round(v, 4) for k, v in held.items()} != {k: round(float(v), 4) for k, v in (r.get("held") or {}).items()}:
         return []
+    if r.get("rules_fp") and r["rules_fp"] != await rules_fingerprint(session, user):
+        return []
     b, a = r.get("before") or {}, r.get("after") or {}
     if b.get("p_goal_pct") is None:
         return []
@@ -452,6 +533,15 @@ async def card(session, user) -> list[dict]:
 # --------------------------------------------------------------------------- #
 REVIEW_KIND = "book_review"
 REVIEW_MAX = 5
+
+
+def _rule_words(rv: dict) -> str:
+    """PR 173 (D152): what an option must do, in words."""
+    step = float(rv.get("min_step_pts") or MIN_STEP_PTS)
+    guard = float(rv.get("goal_drop_guard_pts") or GOAL_DROP_GUARD_PTS)
+    return (f"{step:g} point{'s' if step != 1 else ''} or more -- or, leaving it within {guard:g} "
+            f"point{'s' if guard != 1 else ''} of today's, "
+            f"adds {float(rv.get('amount_step_pct', 2.0)):g}% or more at the bar")
 
 
 def _ils(x) -> str:
@@ -551,9 +641,12 @@ async def _review_card(session, user, r: dict, held: dict) -> list[dict]:
         beats = bm_roi is not None and o.get("roi_at_confidence_pct") is not None \
             and float(o["roi_at_confidence_pct"]) >= float(bm_roi)
         label = _option_label(o, held)
-        detail = (f"{_ils(b['amount_at_confidence'])} -> {_ils(o['amount_at_confidence'])} at the bar "
-                  f"({_roi(b.get('roi_at_confidence_pct'))} -> {_roi(o.get('roi_at_confidence_pct'))}); "
-                  f"halving {_p(b.get('p_halve_pct'))} -> {_p(o.get('p_halve_pct'))}"
+        ob = o.get("before") or b   # PR 173: the option's own baseline, from the same solve
+        detail = ((f"goal chance {_p(ob.get('p_goal_pct'))} -> {_p(o.get('p_goal_pct'))}; "
+                   if ob.get("p_goal_pct") is not None and o.get("p_goal_pct") is not None else "")
+                  + f"{_ils(ob['amount_at_confidence'])} -> {_ils(o['amount_at_confidence'])} at the bar "
+                  f"({_roi(ob.get('roi_at_confidence_pct'))} -> {_roi(o.get('roi_at_confidence_pct'))}); "
+                  f"halving {_p(ob.get('p_halve_pct'))} -> {_p(o.get('p_halve_pct'))}"
                   + (f"; beats {bm_name} at your bar" if beats else ""))
         if o["kind"] == "protection":
             ch = o["changes"]
@@ -569,14 +662,14 @@ async def _review_card(session, user, r: dict, held: dict) -> list[dict]:
         ranked.append({"id": oid, "label": label, "detail": detail, "beats_benchmark": bool(beats),
                        "amount_at_confidence": o.get("amount_at_confidence"),
                        "roi_at_confidence_pct": o.get("roi_at_confidence_pct"),
-                       "gain_ils": o.get("gain_ils"), "confirm": confirm})
+                       "gain_ils": o.get("gain_ils"), "goal_pts": o.get("goal_pts"), "confirm": confirm})
     co = r.get("core") or {}
     extra = (f" A different core, {co['best_name']}, also measures better -- its own card follows the next solve."
              if co.get("outcome") == CORE_SWITCH and co.get("best_name") else "")
     if ranked:
-        why += (f" Below: every one that adds {rv.get('amount_step_pct', 2.0):g}% or more at the bar within your "
-                f"halving limit ({_p(r.get('halve_limit_pct'))}), best first. The numbers are each measured alone "
-                f"and do not add up.")
+        why += (f" Below: every one that raises your goal chance by {_rule_words(rv)} within your halving limit "
+                f"({_p(r.get('halve_limit_pct'))}), best first. Each is measured alone against the book as held, "
+                f"in one solve, so the numbers do not add up.")
         if below and not any(x["beats_benchmark"] for x in ranked):
             why += f" None of them reaches {bm_name} at your bar."
         why += extra
@@ -596,7 +689,7 @@ async def _review_card(session, user, r: dict, held: dict) -> list[dict]:
         }]
     # Nothing measured adds enough: say so, and what the all-core book measures.
     ac = rv.get("all_core") or {}
-    why += f" None adds {rv.get('amount_step_pct', 2.0):g}% or more at the bar within your halving limit."
+    why += f" None raises your goal chance by {_rule_words(rv)} within your halving limit."
     if ac.get("amount_at_confidence"):
         why += (f" With no sleeves at all (all core) the book measures about {_ils(ac['amount_at_confidence'])} "
                 f"({_roi(ac.get('roi_at_confidence_pct'))}).")

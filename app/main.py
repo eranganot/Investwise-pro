@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.api.routes import (
     adversary as adversary_routes, assistant, auth, commodities, gfinance, google_auth, health,
-    intake, market, push, rules, strategy, observability, plan, recommendations, war_room, whatif,
+    decisions, intake, market, push, rules, strategy, observability, plan, recommendations, war_room, whatif,
     workflows,
 )
 from app.core.config import get_settings
@@ -144,6 +144,9 @@ async def lifespan(app: FastAPI):
                     "source VARCHAR(40)",
                     "ALTER TABLE transactions ADD COLUMN IF NOT EXISTS "
                     "note VARCHAR(255)",
+                    # PR 176.0 (0031): a Sell leg's signed realised gain.
+                    "ALTER TABLE transactions ADD COLUMN IF NOT EXISTS "
+                    "gain_ils NUMERIC(20, 6)",
                     "ALTER TABLE transactions ALTER COLUMN position_id "
                     "DROP NOT NULL",
                     # And the CASCADE itself. Dropping NOT NULL is not enough:
@@ -327,6 +330,7 @@ def create_app() -> FastAPI:
     app.include_router(push.router)
     app.include_router(gfinance.router)
     app.include_router(rules.router)
+    app.include_router(decisions.router)
 
     # Legacy /dashboard consolidated into /app (Phase G): keep a redirect for old links.
     from fastapi.responses import RedirectResponse
