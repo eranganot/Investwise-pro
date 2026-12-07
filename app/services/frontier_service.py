@@ -463,6 +463,19 @@ def _benchmark_tail(daily, ids, *, years, nav, target, monthly, p_star, book_tai
             "book_amount_at_confidence_history": (book_tail or {}).get("amount_at_confidence")}
 
 
+def breaks_budget(before: dict, after: dict, budget: float | None = None) -> bool:
+    """PURE. PR 180.3 (D164): a resize the goal model proposes is not offered when its worst
+    fall at the bar would end over the drawdown budget AND deeper than today's -- the budget
+    is a hard limit, and it wins over the goal. A book already over it may still be moved
+    closer. No budget, or no fall measured: False."""
+    from app.services import drawdown_budget
+    b = drawdown_budget.budget_pct() if budget is None else float(budget)
+    fb, fa = (before or {}).get("worst_fall_at_bar_pct"), (after or {}).get("worst_fall_at_bar_pct")
+    if b <= 0 or fb is None or fa is None:
+        return False
+    return float(fa) > b and float(fa) > float(fb) + 0.5
+
+
 def _fall_and_beat(on: dict, tail: dict) -> dict:
     """PURE. PR 180.1: the three numbers every option shows beside its goal chance. From
     the rules-as-armed run when there is one, else from the no-rules tail."""
@@ -1927,6 +1940,7 @@ async def score_books(session, user, books: list[dict[str, float]], *,
                                      "halve_floor_pct": tu.get("halve_floor_pct"),
                                      "best_p_goal_pct": (best.get("stats") or {}).get("p_goal_pct"),
                                      "best_p_halve_pct": (best.get("stats") or {}).get("p_halve_pct"),
+                                     "best_worst_fall_at_bar_pct": (best.get("stats") or {}).get("worst_fall_at_bar_pct"),
                                      "best_amount_at_confidence": (best.get("stats") or {}).get("amount_at_confidence"),
                                      "current_amount_at_confidence": ((tu.get("current") or {}).get("stats") or {}
                                                                       ).get("amount_at_confidence"),
@@ -2823,7 +2837,8 @@ async def _goal_cards(session, user, rows, row) -> list[dict]:
                       _chip("median", cur_s["median"], best_s["median"], fmt="{:,.0f}"),
                       _chip("worst 5%", cur_s["worst5_mean"], best_s["worst5_mean"], fmt="{:,.0f}")]})
 
-    if v.get("material") and v["outcome"] in (GOAL_LESS_RISK, GOAL_REBALANCE, GOAL_IMPROVE):
+    if v.get("material") and v["outcome"] in (GOAL_LESS_RISK, GOAL_REBALANCE, GOAL_IMPROVE) \
+            and not breaks_budget(tb, ta):
         specs = {sid: strategy_catalog.get(sid) or {} for sid in live}
         trades = plan_trades(v, specs=specs, holdings=_holdings_for_sale(rows))
         if trades["resizes"]:

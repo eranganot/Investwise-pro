@@ -79,6 +79,53 @@ def _amount_step_pct() -> float:
 GOAL_DROP_GUARD_PTS = 1.0   # PR 173 (D152): no change may cost this much goal chance or more
 
 
+FALL_STEP_PTS = 2.0          # PR 180.3 (D164): a step toward the budget counts from 2 points of worst fall
+FALL_SLACK_PTS = 0.5         # noise between two solves of one window
+
+
+def _budget() -> float | None:
+    from app.services import drawdown_budget
+    b = drawdown_budget.budget_pct()
+    return b if b > 0 else None
+
+
+def _fall(row: dict) -> float | None:
+    x = (row or {}).get("worst_fall_at_bar_pct")
+    return float(x) if x is not None else None
+
+
+def _judge_budget(b: dict, a: dict, budget: float | None, base: dict) -> dict:
+    """PURE. PR 180.3 (D164): the drawdown budget is a hard limit and it wins over the goal
+    (owner, 2026-12-06 and 2026-12-07). Applied over `_judge`'s verdict (`base`):
+
+      * the held book within budget, the change over it -> tier 0, `over_budget` (never
+        recommended; listed with what it would buy);
+      * the held book OVER budget:
+          - the change brings it within -> tier 3 (first, whatever it does to the goal);
+          - it stays over but cuts the worst fall by FALL_STEP_PTS or more -> tier 2.5,
+            the smaller fall first;
+          - it deepens the fall -> tier 0, `over_budget`;
+          - otherwise `_judge` stands (a goal change that leaves the fall where it is).
+    A row without a worst fall (a stand-in, or a solve without one) leaves `_judge` standing."""
+    out = {**base, "over_budget": False, "fall_pts": None}
+    fb, fa = _fall(b), _fall(a)
+    if budget is None or fb is None or fa is None:
+        return out
+    out["fall_pts"] = round(fa - fb, 2)
+    goal, amount_pct = base["goal_pts"], base.get("amount_pct") or 0.0
+    if fb <= budget:
+        if fa > budget:
+            out.update(tier=0, material=False, over_budget=True, key=(0, goal, amount_pct))
+        return out
+    if fa <= budget:
+        out.update(tier=3, material=True, key=(3, goal, amount_pct), basis="budget")
+    elif fa <= fb - FALL_STEP_PTS:
+        out.update(tier=2.5, material=True, key=(2.5, -fa, goal), basis="budget")
+    elif fa > fb + FALL_SLACK_PTS:
+        out.update(tier=0, material=False, over_budget=True, key=(0, goal, amount_pct))
+    return out
+
+
 def _judge(b: dict, a: dict, min_step: float) -> dict:
     """PR 173 (D152, owner 2026-12-02, supersedes D130's ranking): how a change compares
     with its baseline from the SAME solve. Pure.
@@ -137,6 +184,7 @@ async def optimize(session, user) -> dict:
     limit = float(fs.settings_of(plan)["halve_limit_pct"])
     corr = await div.load_correlations(session)
     min_step = _min_step()
+    budget = _budget()
 
     async def pair(cur: dict, cand: dict, adds: list[str]) -> tuple[dict, dict] | None:
         res = await fs.score_books(session, user, [cur, cand], extra_sleeves=adds or None, nominal_nav=nominal)
@@ -162,7 +210,7 @@ async def optimize(session, user) -> dict:
             if not got:
                 continue
             b, a = got
-            j = _judge(b, a, min_step)
+            j = _judge_budget(b, a, budget, _judge(b, a, min_step))
             ok_h = _ok_halve(a.get("p_halve_pct"), b.get("p_halve_pct"), limit)
             if step_no == 0:
                 # C29: every single change measured from the book as held, for the review card.
@@ -170,6 +218,7 @@ async def optimize(session, user) -> dict:
                 singles.append({"kind": c["kind"], "sleeve": c["sleeve"], "book": c["book"], "basis": j["basis"],
                                 "gain": j["amount_ils"], "goal_pts": j["goal_pts"], "tier": j["tier"],
                                 "key": list(j["key"]), "material": bool(j["material"]),
+                                "over_budget": bool(j.get("over_budget")), "fall_pts": j.get("fall_pts"),
                                 "within_halving": bool(ok_h),
                                 "before": {k: b.get(k) for k in _ROW_KEYS},
                                 "after": {k: a.get(k) for k in _ROW_KEYS}})
@@ -187,7 +236,7 @@ async def optimize(session, user) -> dict:
         if prop and prop != book:
             got = await pair(current, prop, best["adds"])
             if got:
-                jr = _judge(got[0], got[1], min_step)
+                jr = _judge_budget(got[0], got[1], budget, _judge(got[0], got[1], min_step))
                 if jr["material"] and jr["key"] >= best["key"] \
                         and _ok_halve(got[1].get("p_halve_pct"), got[0].get("p_halve_pct"), limit):
                     book, best["before"], best["after"], best["key"] = prop, got[0], got[1], jr["key"]
@@ -198,7 +247,7 @@ async def optimize(session, user) -> dict:
                             sb.update(book=prop, resized=True, before={k: got[0].get(k) for k in _ROW_KEYS},
                                       after={k: got[1].get(k) for k in _ROW_KEYS}, gain=jr["amount_ils"],
                                       goal_pts=jr["goal_pts"], tier=jr["tier"], key=list(jr["key"]))
-        jb = _judge(best["before"], best["after"], min_step)
+        jb = _judge_budget(best["before"], best["after"], budget, _judge(best["before"], best["after"], min_step))
         steps.append({"kind": best["kind"], "sleeve": best["sleeve"], "book": book,
                       "goal_pts": jb["goal_pts"], "gain": jb["amount_ils"],
                       "after": {k: best["after"].get(k) for k in ("p_goal_pct", "p_halve_pct", "amount_at_confidence",
@@ -221,7 +270,9 @@ async def optimize(session, user) -> dict:
             "after": {k: fin_after.get(k) for k in keys} if fin_after and fin_after.get("ok") else None,
             "protection": (fin_after or {}).get("protection"), "core": (fin_after or {}).get("core"),
             "converged": len(steps) < MAX_STEPS,
-            "review": _review(singles, steps, held, current, fin_before, fin_after, start["scores"][0], min_step),
+            "review": _review(singles, steps, held, current, fin_before, fin_after, start["scores"][0], min_step,
+                              budget=budget),
+            "drawdown_budget_pct": budget,
             "rules_fp": await rules_fingerprint(session, user)}
 
 
@@ -249,7 +300,8 @@ async def rules_fingerprint(session, user) -> str:
     return hashlib.sha1("\n".join(parts).encode()).hexdigest()[:16]
 
 
-def _review(singles, steps, held, best_book, fin_before, fin_after, start_row, min_step: float = MIN_STEP_PTS) -> dict:
+def _review(singles, steps, held, best_book, fin_before, fin_after, start_row, min_step: float = MIN_STEP_PTS,
+            *, budget: float | None = None) -> dict:
     """C29: the book against the index, and every measured change, best first.
 
     PR 173 (D152): best first means the goal chance first, the amount at the bar only to
@@ -262,13 +314,15 @@ def _review(singles, steps, held, best_book, fin_before, fin_after, start_row, m
     base = fin_before or start_row or {}
     opts = []
     for x in singles:
-        if x["kind"] == "remove_all" or not (x["material"] and x["within_halving"]):
+        # PR 180.3: "all core" is an option only as a way back inside the drawdown budget.
+        if (x["kind"] == "remove_all" and float(x.get("tier") or 0) < 2.5) \
+                or not (x["material"] and x["within_halving"]):
             continue
         opts.append({"kind": "sleeve", "move": x["kind"], "sleeve": x["sleeve"], "book": x["book"],
                      "resized": bool(x.get("resized")), "gain_ils": x.get("gain"), "goal_pts": x.get("goal_pts"),
                      "tier": x.get("tier"), "key": x.get("key"), "before": x.get("before"), **x["after"]})
     if len(steps) > 1 and fin_before and fin_after and fin_after.get("ok"):
-        j = _judge(fin_before, fin_after, min_step)
+        j = _judge_budget(fin_before, fin_after, budget, _judge(fin_before, fin_after, min_step))
         if j["material"]:
             opts.append({"kind": "sleeve", "move": "set", "sleeve": None, "book": best_book,
                          "steps": [{"kind": s["kind"], "sleeve": s["sleeve"]} for s in steps],
@@ -281,11 +335,13 @@ def _review(singles, steps, held, best_book, fin_before, fin_after, start_row, m
     if pr.get("material") and cur_a and best_a and float(best_a) > float(cur_a) \
             and (ch.get("widen") or ch.get("pause_rule_ids") or ch.get("guard") or ch.get("guard_settings")):
         p_before = {"p_goal_pct": base.get("p_goal_pct"), "p_halve_pct": base.get("p_halve_pct"),
-                    "amount_at_confidence": cur_a, "roi_at_confidence_pct": base.get("roi_at_confidence_pct")}
+                    "amount_at_confidence": cur_a, "roi_at_confidence_pct": base.get("roi_at_confidence_pct"),
+                    "worst_fall_at_bar_pct": base.get("worst_fall_at_bar_pct")}
         p_after = {"p_goal_pct": pr.get("best_p_goal_pct"), "p_halve_pct": pr.get("best_p_halve_pct"),
-                   "amount_at_confidence": best_a, "roi_at_confidence_pct": pr.get("best_roi_at_confidence_pct")}
+                   "amount_at_confidence": best_a, "roi_at_confidence_pct": pr.get("best_roi_at_confidence_pct"),
+                   "worst_fall_at_bar_pct": pr.get("best_worst_fall_at_bar_pct")}
         if p_before["p_goal_pct"] is not None and p_after["p_goal_pct"] is not None:
-            j = _judge(p_before, p_after, min_step)
+            j = _judge_budget(p_before, p_after, budget, _judge(p_before, p_after, min_step))
         else:
             j = {"tier": 1, "key": (1, (float(best_a) - float(cur_a)) / float(cur_a) * 100.0, 0.0), "goal_pts": None}
         if j["tier"] > 0:
@@ -293,13 +349,21 @@ def _review(singles, steps, held, best_book, fin_before, fin_after, start_row, m
                          "goal_pts": j["goal_pts"], "tier": j["tier"], "key": list(j["key"]), "before": p_before,
                          **p_after})
     opts.sort(key=lambda o: tuple(-float(v) for v in (o.get("key") or (0, 0, 0))))
+    # PR 180.3 (D164): what breaking the budget would buy -- never an option, always shown.
+    over = sorted((x for x in singles if x.get("over_budget") and x["kind"] != "remove_all"
+                   and (x.get("goal_pts") or 0) > 0),
+                  key=lambda x: -(x.get("goal_pts") or 0))[:3]
+    over_budget = [{"move": x["kind"], "sleeve": x["sleeve"], "book": x["book"], "goal_pts": x.get("goal_pts"),
+                    "gain_ils": x.get("gain"), "fall_pts": x.get("fall_pts"), **x["after"]} for x in over]
     all_core = next((x for x in singles if x["kind"] == "remove_all"), None)
     return {"before": {k: base.get(k) for k in _ROW_KEYS}, "benchmark": base.get("benchmark"),
             "options": opts[:5], "measured": len(singles),
             "all_core": ({**all_core["after"], "gain_ils": all_core["gain"], "goal_pts": all_core.get("goal_pts")}
                          if all_core else None),
             "amount_step_pct": _amount_step_pct(), "min_step_pts": min_step,
-            "goal_drop_guard_pts": GOAL_DROP_GUARD_PTS}
+            "goal_drop_guard_pts": GOAL_DROP_GUARD_PTS,
+            "drawdown_budget_pct": budget, "over_budget": over_budget,
+            "held_over_budget": bool(budget is not None and _fall(base) is not None and _fall(base) > budget)}
 
 
 async def load(session, user) -> dict:
@@ -573,6 +637,8 @@ def _option_label(o: dict, held: dict) -> str:
         return f"Add {_name(o['sleeve'])} at {float(o['book'].get(o['sleeve'], 0)):g}%"
     if o["move"] == "remove":
         return f"Remove the {_name(o['sleeve'])} sleeve"
+    if o["move"] == "remove_all":
+        return "Move everything into the core (no sleeves)"
     return f"All {len(o.get('steps') or [])} changes together: {_sizes_line(held, o['book'])}"
 
 
@@ -623,7 +689,8 @@ async def _review_card(session, user, r: dict, held: dict) -> list[dict]:
             continue
         opts.append(o)
     opts = opts[:REVIEW_MAX]
-    if not opts and not below and float(r["before"].get("p_goal_pct") or 0.0) >= float(bar or 70.0):
+    over_b = bool(rv.get("held_over_budget"))
+    if not opts and not below and not over_b and float(r["before"].get("p_goal_pct") or 0.0) >= float(bar or 70.0):
         return []
     when = str(r.get("as_of", ""))[:10]
     bm_label = bm.get("label") or "the S&P 500"
@@ -638,6 +705,25 @@ async def _review_card(session, user, r: dict, held: dict) -> list[dict]:
                 f"{_ils(bm['amount_at_confidence'])} ({_roi(bm_roi)})")
     why += (f". The review measured {rv.get('measured', 0)} changes -- adding or removing a catalogue strategy, "
             f"sized by your goal model, and your protection retune -- each alone against the book as held.")
+    # PR 180.3 (D164): the drawdown budget is a hard limit, and it wins over the goal.
+    budget = rv.get("drawdown_budget_pct")
+    if budget and b.get("worst_fall_at_bar_pct") is not None:
+        if over_b:
+            title = (f"Your book's worst fall ({float(b['worst_fall_at_bar_pct']):g}%) is over your "
+                     f"{float(budget):g}% drawdown budget")
+            why += (f" At your {bar:g}% bar its worst fall from a high is {float(b['worst_fall_at_bar_pct']):g}%, over "
+                    f"your {float(budget):g}% budget, and the budget comes before the goal: a change that brings the "
+                    f"book within it is listed first, then one that brings it closer, whatever either does to the "
+                    f"goal's chance.")
+        else:
+            why += (f" Its worst fall at your bar is {float(b['worst_fall_at_bar_pct']):g}%, inside your "
+                    f"{float(budget):g}% drawdown budget; no change that would break the budget is offered.")
+    ob_rows = rv.get("over_budget") or []
+    if budget and ob_rows:
+        why += " Not offered, because they break the budget: " + "; ".join(
+            f"{_option_label({**x, 'kind': 'sleeve', 'move': x['move']}, held)} would add "
+            f"{float(x['goal_pts']):g} points of goal chance at a worst fall of {_p(x.get('worst_fall_at_bar_pct'))}"
+            for x in ob_rows) + "."
     ranked, options = [], {}
     for i, o in enumerate(opts, start=1):
         oid = f"o{i}"
@@ -673,15 +759,18 @@ async def _review_card(session, user, r: dict, held: dict) -> list[dict]:
     extra = (f" A different core, {co['best_name']}, also measures better -- its own card follows the next solve."
              if co.get("outcome") == CORE_SWITCH and co.get("best_name") else "")
     if ranked:
-        why += (f" Below: every one that raises your goal chance by {_rule_words(rv)} within your halving limit "
-                f"({_p(r.get('halve_limit_pct'))}), best first. Each is measured alone against the book as held, "
-                f"in one solve, so the numbers do not add up.")
+        why += ((" Below: the changes that bring the worst fall within the budget or closer to it, then any that "
+                 f"raise your goal chance by {_rule_words(rv)}, within your halving limit "
+                 f"({_p(r.get('halve_limit_pct'))}).") if over_b else
+                (f" Below: every one that raises your goal chance by {_rule_words(rv)} within your halving limit "
+                 f"({_p(r.get('halve_limit_pct'))}), best first.")) + (
+            " Each is measured alone against the book as held, in one solve, so the numbers do not add up.")
         if below and not any(x["beats_benchmark"] for x in ranked):
             why += f" None of them reaches {bm_name} at your bar."
         why += extra
         return [{
             "id": _rid(REVIEW_KIND, *[x["label"] for x in ranked]),
-            "dimension": "goal", "severity": "HIGH" if below else "MEDIUM",
+            "dimension": "goal", "severity": "HIGH" if (below or over_b) else "MEDIUM",
             "title": title, "why": why,
             "action": "Pick one below. Each runs through its own path and names every trade before it happens.",
             "impact": ("Nothing is bought or sold by choosing. A sleeve change sets your plan's sizes (its trades "
@@ -695,7 +784,10 @@ async def _review_card(session, user, r: dict, held: dict) -> list[dict]:
         }]
     # Nothing measured adds enough: say so, and what the all-core book measures.
     ac = rv.get("all_core") or {}
-    why += f" None raises your goal chance by {_rule_words(rv)} within your halving limit."
+    why += (" None of the changes measured brings the worst fall within the budget or 2 points closer to it."
+            if over_b else f" None raises your goal chance by {_rule_words(rv)} within your halving limit.")
+    if over_b and ac.get("worst_fall_at_bar_pct") is not None:
+        why += f" With no sleeves at all the worst fall at your bar would be {_p(ac['worst_fall_at_bar_pct'])}."
     if ac.get("amount_at_confidence"):
         why += (f" With no sleeves at all (all core) the book measures about {_ils(ac['amount_at_confidence'])} "
                 f"({_roi(ac.get('roi_at_confidence_pct'))}).")

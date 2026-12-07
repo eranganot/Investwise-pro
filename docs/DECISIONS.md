@@ -224,6 +224,17 @@
   must fail on HEAD. Validate the instrument before believing the number.
 - **D36 · 2026-10-07 (PR 104c.1) · `conftest.py` fails the run on any unregistered skip; caches have TTL settings tests can zero.**
 - **D37 · 2026-10-05 (PR 94) · CI cancels duplicate runs for the same SHA.**
+- **D164 · 2026-12-07 (PR 180.3) · The optimiser treats the drawdown budget as a hard limit and shows what breaking it
+  buys.** Owner, 2026-12-07: "Hard limit, show the cost". In the book reviewer (`book_optimizer._judge_budget`, over
+  `_judge`): with the book as held inside the budget, a change whose worst fall at the bar would end over it is never
+  recommended (tier 0); with the book OVER it, a change that brings it within ranks first (tier 3) whatever it does to
+  the goal's chance -- the budget wins (D155) -- then one that cuts the worst fall by 2 points or more (tier 2.5, the
+  smaller fall first); one that deepens it is not offered; a change that leaves the fall where it is keeps `_judge`'s
+  goal ranking. "All core" becomes an option only as a way back inside. The review lists up to three changes the budget
+  ruled out with the goal chance they would add and their worst fall (`over_budget`); the card says them, never offers
+  them. The goal model's resize card is not offered when it would leave the book over the budget and deeper than
+  today (`frontier_service.breaks_budget`). The core-switch card is not judged by the budget yet: its scores carry no
+  worst fall. → PR 180.3
 - **D163 · 2026-12-07 (PR 180.2) · The drawdown budget is measured from its start; the book's guard fires at 75% of
   it.** Setting `drawdown_budget_pct` (20; 0 = none). Owner, 2026-12-07, answering "where should the budget be
   measured from" with the book 23.1% below its 2026-09-28 high: **"From today's level"** -- the budget's start is the

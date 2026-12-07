@@ -7,7 +7,8 @@ track record in place of the 2x-cost test, bands at the tuner's width; D159), PR
 override, switching cost and record on plan cards; D160), PR 179.2 (realign in 20% steps, the switch exempt from
 the budget, stop widths with the plan or monthly; D161), PR 180.1 (worst fall and chance to end ahead of SPY on every option,
 path by path; D162), PR 180.2 (the 20% drawdown budget measured from 2026-12-07, the book's guard at 15%; D163).
-Next: PR 180.3 (the optimiser's hard limit).
+PR 180.3 (the budget as the optimiser's hard limit; D164). The plan is complete; next: revisit the 70% leveraged
+ceiling with the worst-fall numbers, and judge the core-switch card by the budget.
 Review doc (charts, evidence): https://claude.ai/artifact/8HQP6nWgnmgPURhbBWK2Qj
 How to work (gate, smokes, shipping): `EXECUTION_PLAN_2026-10-23_after-review.md` §0-§1, unchanged.
 Each PR is live and its smoke PASS before the next starts.
