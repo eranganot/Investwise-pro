@@ -96,6 +96,10 @@ async def get_my_plan(session: AsyncSession = Depends(get_session), user: User =
     stats = pv.portfolio_stats(await pv.positions(session, user), await pv.book_measured(session, user))
     out = pv.plan_dict(plan, stats, await pv.goal_of(session, user, plan, stats["nav"]))
     out["goal_chance"] = await _goal_chance(session, user)
+    # PR 180.2 (D163): the drawdown budget beside the goal.
+    from app.services import drawdown_budget
+    out["drawdown_budget"] = await drawdown_budget.view(session, user, nav=stats.get("nav"))
+    await session.commit()                       # the budget's start, written on its first read
     return out
 
 

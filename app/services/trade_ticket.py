@@ -427,8 +427,10 @@ async def apply_gate(session, user, cards: list[dict], *, now: datetime | None =
         quarter = sum(float(x.get("value_ils") or 0.0) for r in rows
                       if r.family != "exit" and r.decided_at and r.decided_at.astimezone(TZ).date() >= q0
                       for x in (r.legs or []))
-        from app.services import plan_versions
+        from app.services import drawdown_budget, plan_versions
         await plan_versions.observe(session, user)
+        # PR 180.2 (D163): the book's guard sits at 75% of the drawdown budget.
+        await drawdown_budget.sync_guard(session, user)
         reshape = await plan_versions.annotate(session, user, cards)
         stops = await stop_changes(session, user) if any(changes_stop_widths(c) for c in cards) else None
         return gate(cards, now=now, decisions=decisions, reshape=reshape, stops=stops,

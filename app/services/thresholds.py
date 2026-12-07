@@ -150,6 +150,11 @@ SPEC: dict[str, tuple[str, str, float, float]] = {
                          "after your plan changes or once this many days have passed since a card last changed one. "
                          "A card that adds a missing stop is never held. 0 = no minimum.",
                          0.0, 365.0),
+    # PR 180.2 (D163): beside the goal, and it wins over the goal when they conflict.
+    "drawdown_budget_pct": ("Drawdown budget (% fall from a high)",
+                            "The deepest fall from a high you accept, measured from the day the budget began. "
+                            "Your book's drawdown guard fires its de-risk card at 75% of it. 0 = no budget.",
+                            0.0, 60.0),
 }
 
 # List settings: one to four values, each inside the bounds.
@@ -182,6 +187,7 @@ def defaults(plan=None) -> dict:
     from app.services.leveraged_ceiling import CEILING_PCT
     from app.services.rules_service import REARM_AFTER_DAYS
     from app.services import trade_ticket as tt
+    from app.services import drawdown_budget as _db
     from app.services import plan_versions as _pv
     return {"leveraged_ceiling_pct": CEILING_PCT,
             "ticket_weekday": tt.TICKET_WEEKDAY,
@@ -193,6 +199,7 @@ def defaults(plan=None) -> dict:
             "reshape_min_days": _pv.MIN_DAYS,
             "realign_step_pct": rec.REALIGN_STEP_PCT,
             "stop_retune_days": tt.STOP_RETUNE_DAYS,
+            "drawdown_budget_pct": _db.BUDGET_PCT,
             "rearm_after_days": REARM_AFTER_DAYS,
             "concentration_cap_pct": round(_row["concentration_cap"] * 100.0, 2),
             "sleeve_drift_band_pts": rec.SLEEVE_DRIFT_BAND_PCT,

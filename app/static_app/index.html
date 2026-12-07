@@ -3715,7 +3715,9 @@ function goalSummary(p,f,rules){
           <div class="acts" style="margin-top:6px"><button class="acc" onclick="resolveGoalNow(this)">Re-solve now</button></div></div>`}
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
       ${hl&&hl.without_rules_pct!=null?_chip(`${hl.without_rules_pct}% without them${offH!=null?`, but a ${Math.round(offH)}% chance the book halves`:""}`):""}
-      ${hl&&hl.worst_fall_at_bar_pct!=null?_chip(`worst fall up to ${hl.worst_fall_at_bar_pct}%${hl.benchmark_worst_fall_at_bar_pct!=null?` (SPY ${hl.benchmark_worst_fall_at_bar_pct}%)`:""}`):""}
+      ${hl&&hl.worst_fall_at_bar_pct!=null?_chip(`worst fall up to ${hl.worst_fall_at_bar_pct}%${hl.benchmark_worst_fall_at_bar_pct!=null?` (SPY ${hl.benchmark_worst_fall_at_bar_pct}%)`:""}${p.drawdown_budget&&p.drawdown_budget.pct?` · budget ${p.drawdown_budget.pct}%`:""}`,
+        p.drawdown_budget&&p.drawdown_budget.pct&&hl.worst_fall_at_bar_pct>p.drawdown_budget.pct?"warn":""):""}
+      ${p.drawdown_budget&&p.drawdown_budget.pct?_chip(`now ${p.drawdown_budget.dd_pct!=null?p.drawdown_budget.dd_pct:0}% below the high since ${String(p.drawdown_budget.since||"").slice(0,10)} · guard at ${p.drawdown_budget.guard_pct}%`):""}
       ${hl&&hl.p_beat_benchmark_pct!=null?_chip(`ends ahead of SPY in ${hl.p_beat_benchmark_pct}% of paths`):""}
       ${need!=null&&exp!=null?_chip(`needs ${need}%/yr · expected ${exp}%`):""}
       ${exp==null&&p.portfolio_expected_roi_pct!=null

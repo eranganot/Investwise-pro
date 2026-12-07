@@ -224,6 +224,16 @@
   must fail on HEAD. Validate the instrument before believing the number.
 - **D36 · 2026-10-07 (PR 104c.1) · `conftest.py` fails the run on any unregistered skip; caches have TTL settings tests can zero.**
 - **D37 · 2026-10-05 (PR 94) · CI cancels duplicate runs for the same SHA.**
+- **D163 · 2026-12-07 (PR 180.2) · The drawdown budget is measured from its start; the book's guard fires at 75% of
+  it.** Setting `drawdown_budget_pct` (20; 0 = none). Owner, 2026-12-07, answering "where should the budget be
+  measured from" with the book 23.1% below its 2026-09-28 high: **"From today's level"** -- the budget's start is the
+  day it is first read (`kv_settings["drawdown_budget:<email>"].since`), and the book's drawdown guard looks for its
+  high only from that day (`advanced_rules.drawdown_from(since=)`). The guard is held at 75% of the budget (15%):
+  created if missing, moved if it differs (`drawdown_budget.sync_guard`, recorded `by: budget`); the protection tuner
+  may not try a level above it nor "no guard" (`cap_levels`), and a retune measured before cannot lift it
+  (`OVER_DRAWDOWN_BUDGET`). It still fires the existing CRITICAL de-risk card (sell 25% of the most volatile holding),
+  which is urgent under the ticket. Also answered: the optimiser treats the budget as a **hard limit** and shows what
+  breaking it would buy -- PR 180.3. → PR 180.2
 - **D162 · 2026-12-07 (PR 180.1) · Every option shows its worst fall and its chance to end ahead of SPY, counted path
   by path.** The worst fall is read at the goal's own bar (`on_track_pct`, 70%): the deepest fall from a high that
   7 in 10 simulated paths stay within (`worst_fall_at_bar_pct`), beside the typical path's (`_median_pct`) and SPY's

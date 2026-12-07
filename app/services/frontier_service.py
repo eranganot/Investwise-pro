@@ -1326,6 +1326,10 @@ def _tune_protection(run, sl_specs, g_spec, rules, sleeve_ids, unit_daily, k, r_
     levels = axis(cur_guard, "guard_levels", GUARD_LEVELS)
     if cur_guard is None:
         levels = [None] + levels
+    # PR 180.2 (D163): never above 75% of the drawdown budget, and never "no guard".
+    from app.services import drawdown_budget as _ddb
+    if _ddb.guard_level() is not None:
+        levels = _ddb.cap_levels(levels)
     guards = []
     for lvl in levels:
         if lvl is None:
@@ -3181,6 +3185,13 @@ async def apply_rules_tuning(session, user, spec: dict) -> dict:
                           + ", ".join(f"{r.ticker} {r.rule_type.replace('_', ' ')}" for r in _downside)
                           + " - the app no longer switches off a stop for you. Nothing was changed.")}
     gd = spec.get("guard") or None
+    # PR 180.2 (D163): a retune measured before the budget may not lift the guard past 75% of it.
+    from app.services import drawdown_budget as _ddb
+    _cap = _ddb.guard_level()
+    if gd and _cap is not None and gd.get("to_pct") is not None and float(gd["to_pct"]) > _cap + 1e-9:
+        return {"ok": False, "refused": "OVER_DRAWDOWN_BUDGET",
+                "error": (f"this retune would move your book's guard to {float(gd['to_pct']):g}%, past 75% of your "
+                          f"{_ddb.budget_pct():g}% drawdown budget ({_cap:g}%) - nothing was changed.")}
     guard_rule = None
     if gd and gd.get("rule_id"):
         try:
