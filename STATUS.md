@@ -1,6 +1,6 @@
 # InvestWise Pro — Status
 
-_Last updated: 2026-12-07 by Claude (PR 179.2: realign in steps, the switch not budget-blocked, stop widths monthly, D161; PR 179.1: plan versions on every path, one change a month, switching cost, D160; PR 179.0: plan_versions migration alone, D160; PR 178: what a trade costs, a quarterly turnover budget, the family track record, bands at the tuner's width, D159; PR 177b: one Accept for the weekly ticket; PR 177: urgent now, routine on a weekly ticket, D158; PR 176.3: one accept, one rebuilt decision; PR 176.2: the decision journal and "Did it work?", D157; PR 176.1: losses offset gains in the tax year, D156; PR 176.0: migration 0031 alone; PR 175: the account chart's SPY line is in shekels, D154; the trade-quality plan, D155). Last product PR: **177b**. **Active plan:** [`docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md`](docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md) (PR 175-180; next PR 176). How to work: [`docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md`](docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md) §0-§1. Sleeve plan [`docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md`](docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md): **complete** (PR 131-136b); follow-ups in BACKLOG P14-P19, O6, V3, C15-C17. 2026-10-22 review: PR 139-148 plan in the review doc. Gate until GitHub Actions minutes reset on 2026-11-01: full suite on local SQLite and local Postgres (Python 3.12), ruff on app and tests, and the PR's smoke against a locally served build; then the same smoke on production after deploy._
+_Last updated: 2026-12-07 by Claude (PR 180.1: worst fall and chance to beat SPY on every option, D162; PR 179.2: realign in steps, the switch not budget-blocked, stop widths monthly, D161; PR 179.1: plan versions on every path, one change a month, switching cost, D160; PR 179.0: plan_versions migration alone, D160; PR 178: what a trade costs, a quarterly turnover budget, the family track record, bands at the tuner's width, D159; PR 177b: one Accept for the weekly ticket; PR 177: urgent now, routine on a weekly ticket, D158; PR 176.3: one accept, one rebuilt decision; PR 176.2: the decision journal and "Did it work?", D157; PR 176.1: losses offset gains in the tax year, D156; PR 176.0: migration 0031 alone; PR 175: the account chart's SPY line is in shekels, D154; the trade-quality plan, D155). Last product PR: **177b**. **Active plan:** [`docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md`](docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md) (PR 175-180; next PR 176). How to work: [`docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md`](docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md) §0-§1. Sleeve plan [`docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md`](docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md): **complete** (PR 131-136b); follow-ups in BACKLOG P14-P19, O6, V3, C15-C17. 2026-10-22 review: PR 139-148 plan in the review doc. Gate until GitHub Actions minutes reset on 2026-11-01: full suite on local SQLite and local Postgres (Python 3.12), ruff on app and tests, and the PR's smoke against a locally served build; then the same smoke on production after deploy._
 
 **What this file is:** the changelog. Newest first, one `## PR NN — …` entry per shipped PR, covering what changed, why,
 how it was verified (tests, smoke result with SHA, QA), and what is still broken on purpose. Add an entry every time you ship.
@@ -37,6 +37,39 @@ how it was verified (tests, smoke result with SHA, QA), and what is still broken
   - Rotate the GitHub PAT and the Railway token.
 
 ---
+
+## PR 180.1 -- Every option shows its worst fall and its chance to end ahead of SPY (D162)
+
+**Owner, 2026-12-07:** "you can continue to 180". PR 180 is split: 180.1 measures and shows (this), 180.2 makes the
+20% drawdown budget a goal setting, the optimiser's limit and the guard's trigger at 75% of it.
+
+**Found while mapping it (2026-12-07).** The simulator already measured each path's deepest fall
+(`paths.simulate` / `simulate_rules` -> `worst_drawdown`) but reported only "chance the book halves". SPY was already
+run through `paths.simulate` on its own ILS history with the same seed, but compared in aggregate only (the amount
+each reaches at the bar). Nothing counted "ahead of SPY" path by path.
+
+**What ships.**
+- `paths.falls`: `worst_fall_at_bar_pct` (the fall 7 in 10 paths stay within, the goal's bar) and
+  `worst_fall_median_pct`, in both `goal_stats` and `rules_stats`.
+- `paths.vs_benchmark`: `p_beat_benchmark_pct` (share of paths where the book ends with more than SPY) and
+  `median_lead_ils`, on aligned paths only -- None when the path counts differ.
+- `goal_solve`: SPY's series is built before the tails; the no-rules tail and the rules-on and rules-off runs each
+  get the count against SPY simulated with the same path count; the headline carries the worst fall, the count and
+  SPY's own worst fall (`benchmark_worst_fall_at_bar_pct`); the benchmark row its worst fall.
+- `score_books` rows and the book optimizer's rows (`_ROW_KEYS`) and the book-review card's options carry the three
+  numbers. Today: each book-review option shows "goal X% · worst fall up to Y% · ends ahead of SPY in Z% of paths";
+  Plan > goal shows two chips, "worst fall up to Y% (SPY W%)" and "ends ahead of SPY in Z% of paths". `sw.js` iw-v84.
+
+**Tests.** `test_pr180_1_worst_fall_and_spy.py` (8): the worst fall at the bar; **the alignment the count rests on**
+(a one-asset rules run with no rule acting reproduces the plain run's finals and falls exactly, 300 paths); the count
+(a tie is not a win; better every day = 100%; a drift-free coin flip lands between); deposits on both sides; the stats
+carry the falls; the rules run is preferred; the optimizer rows; and a real goal solve with SPY's series gives the
+headline its count and both falls, and none without SPY's series. Changed on purpose: the headline test compares
+its three keys rather than the whole dict.
+Gate: full suite on local Postgres 16 (Python 3.13), four shards: 3,235 passed, 1 failed -- the known
+Python-3.13-only `test_the_two_cards_are_gone_from_the_source` (CI runs 3.12). ruff 0.15.22 clean.
+
+**Smoke.** `scripts/smoke/smoke-pr180-1-worst-fall-and-spy.ps1` (read-only). Pending.
 
 ## PR 179.2 -- A big move in steps, the switch not budget-blocked, stop widths with the plan or monthly (D161)
 

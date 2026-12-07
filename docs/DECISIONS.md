@@ -224,6 +224,16 @@
   must fail on HEAD. Validate the instrument before believing the number.
 - **D36 · 2026-10-07 (PR 104c.1) · `conftest.py` fails the run on any unregistered skip; caches have TTL settings tests can zero.**
 - **D37 · 2026-10-05 (PR 94) · CI cancels duplicate runs for the same SHA.**
+- **D162 · 2026-12-07 (PR 180.1) · Every option shows its worst fall and its chance to end ahead of SPY, counted path
+  by path.** The worst fall is read at the goal's own bar (`on_track_pct`, 70%): the deepest fall from a high that
+  7 in 10 simulated paths stay within (`worst_fall_at_bar_pct`), beside the typical path's (`_median_pct`) and SPY's
+  own at the same bar. The chance to beat SPY is the share of paths where the book ENDS with more money than SPY on
+  the same path -- the same history blocks (same seed, block, history length and path count draw the same starts;
+  `simulate` and `simulate_rules` draw them identically, and a test proves a no-rules one-asset rules run reproduces
+  the plain run exactly), the same deposits on the same days. With the rules as armed when the solve has them, else
+  the no-rules tail. Without SPY's own ILS history in the solve there is no count (None), never a stand-in. The
+  existing aggregate comparison (`roi_at_confidence_pct` vs SPY) is unchanged. Owner, 2026-12-06: "what's the chance
+  to beat the SPY?". → PR 180.1
 - **D161 · 2026-12-07 (PR 179.2) · A big move goes in steps; a plan switch is not budget-blocked; stop widths change
   with the plan or monthly.** A core realign moves at most 20% of the book per ticket (`realign_step_pct`): every leg
   is scaled by the same fraction (`core_realign.cap_step`), a full exit becomes a partial sale, and the card says the

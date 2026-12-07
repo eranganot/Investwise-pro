@@ -95,7 +95,43 @@ def goal_stats(sim: dict, *, nav: float, target: float, monthly: float = 0.0,
             "worst5_mean": round(float(worst5.mean()), 0),
             "p_halve_pct": round(float(np.mean(sim["worst_drawdown"] >= 0.5)) * 100, 1),
             "extra_monthly_needed": max(0.0, extra) if np.isfinite(extra) else None,
-            "amount_at_confidence": round(float(np.percentile(final, (1 - p_star) * 100)), 0)}
+            "amount_at_confidence": round(float(np.percentile(final, (1 - p_star) * 100)), 0),
+            **falls(sim["worst_drawdown"], p_star=p_star)}
+
+
+def falls(worst, *, p_star: float = 0.70) -> dict:
+    """PR 180.1 (D162): the worst fall from a high, as the goal's bar reads it.
+
+    `worst_fall_at_bar_pct`: in `p_star` of the paths the deepest fall stays at or under
+    this (the same bar `amount_at_confidence` uses, from the other side).
+    `worst_fall_median_pct`: the typical path's deepest fall."""
+    w = np.asarray(worst, dtype=float)
+    if w.size == 0:
+        return {"worst_fall_at_bar_pct": None, "worst_fall_median_pct": None}
+    return {"worst_fall_at_bar_pct": round(float(np.percentile(w, p_star * 100)) * 100, 1),
+            "worst_fall_median_pct": round(float(np.median(w)) * 100, 1)}
+
+
+def final_of(sim: dict, *, nav: float, monthly: float = 0.0) -> np.ndarray:
+    """The money each path ends with: `simulate` keeps growth factors, `simulate_rules` the amount."""
+    if "final" in sim:
+        return np.asarray(sim["final"], dtype=float)
+    return nav * np.asarray(sim["growth"], dtype=float) + monthly * np.asarray(sim["deposit_factor"], dtype=float)
+
+
+def vs_benchmark(book_sim: dict, bench_sim: dict, *, nav: float, monthly: float = 0.0) -> dict:
+    """PR 180.1 (D162): the chance the book ends ahead of the benchmark, PATH BY PATH.
+
+    Both runs must replay the same history blocks: the same seed, block, number of
+    paths and the same history length draw the same block starts (`simulate` and
+    `simulate_rules` draw them identically). Path i of one is path i of the other,
+    with the same deposits on the same days; the count is how often the book's ending
+    money is the larger. Owner, 2026-12-06: "what's the chance to beat the SPY?"."""
+    a, b = final_of(book_sim, nav=nav, monthly=monthly), final_of(bench_sim, nav=nav, monthly=monthly)
+    if a.size == 0 or a.size != b.size:
+        return {"p_beat_benchmark_pct": None}
+    return {"p_beat_benchmark_pct": round(float(np.mean(a > b)) * 100, 1),
+            "median_lead_ils": round(float(np.median(a - b)), 0)}
 
 
 # --------------------------------------------------------------------------
@@ -317,4 +353,5 @@ def rules_stats(sim: dict, *, target: float, p_star: float = 0.70) -> dict:
             "worst5_mean": round(float(worst5.mean()), 0),
             "p_halve_pct": round(float(np.mean(sim["worst_drawdown"] >= 0.5)) * 100, 1),
             "exits_per_year": sim["exits_per_year"], "take_profits_per_year": sim["take_profits_per_year"],
-            "pct_time_out": sim["pct_time_out"], "guard_fires_per_year": sim["guard_fires_per_year"]}
+            "pct_time_out": sim["pct_time_out"], "guard_fires_per_year": sim["guard_fires_per_year"],
+            **falls(sim["worst_drawdown"], p_star=p_star)}

@@ -225,7 +225,10 @@ async def optimize(session, user) -> dict:
             "rules_fp": await rules_fingerprint(session, user)}
 
 
-_ROW_KEYS = ("p_goal_pct", "p_halve_pct", "amount_at_confidence", "roi_at_confidence_pct")
+_ROW_KEYS = ("p_goal_pct", "p_halve_pct", "amount_at_confidence", "roi_at_confidence_pct",
+             # PR 180.1 (D162): beside the goal's chance, every option's worst fall and its chance
+             # to end ahead of SPY, path by path.
+             "worst_fall_at_bar_pct", "worst_fall_median_pct", "p_beat_benchmark_pct")
 
 
 async def rules_fingerprint(session, user) -> str:
@@ -662,7 +665,10 @@ async def _review_card(session, user, r: dict, held: dict) -> list[dict]:
         ranked.append({"id": oid, "label": label, "detail": detail, "beats_benchmark": bool(beats),
                        "amount_at_confidence": o.get("amount_at_confidence"),
                        "roi_at_confidence_pct": o.get("roi_at_confidence_pct"),
-                       "gain_ils": o.get("gain_ils"), "goal_pts": o.get("goal_pts"), "confirm": confirm})
+                       "gain_ils": o.get("gain_ils"), "goal_pts": o.get("goal_pts"), "confirm": confirm,
+                       "p_goal_pct": o.get("p_goal_pct"),
+                       "worst_fall_at_bar_pct": o.get("worst_fall_at_bar_pct"),
+                       "p_beat_benchmark_pct": o.get("p_beat_benchmark_pct")})
     co = r.get("core") or {}
     extra = (f" A different core, {co['best_name']}, also measures better -- its own card follows the next solve."
              if co.get("outcome") == CORE_SWITCH and co.get("best_name") else "")

@@ -1680,6 +1680,14 @@ function overweightBlock(o){
       <div class="dgo"><button onclick="decideOverweight('${o.id}','raise')">Raise the size</button></div></div>
   </div>`;
 }
+// PR 180.1 (D162): what each option risks and how often it ends ahead of SPY, path by path.
+function riskLine(x){
+  const parts=[];
+  if(x.p_goal_pct!=null) parts.push(`goal ${x.p_goal_pct}%`);
+  if(x.worst_fall_at_bar_pct!=null) parts.push(`worst fall up to ${x.worst_fall_at_bar_pct}%`);
+  if(x.p_beat_benchmark_pct!=null) parts.push(`ends ahead of SPY in ${x.p_beat_benchmark_pct}% of paths`);
+  return parts.length?`<div class="mk" style="margin:2px 0 4px" title="Worst fall: the deepest fall from a high that 7 in 10 of the simulated paths stay within (your goal's bar). Ahead of SPY: the share of the same paths -- same history, same deposits -- where this book ends with more than SPY.">${parts.join(" &middot; ")}</div>`:"";
+}
 // C29: the book against SPY -- the measured changes, best first, one button each.
 const REVIEW={};
 function reviewBlock(o){
@@ -1688,7 +1696,7 @@ function reviewBlock(o){
   return `<div class="dec">${(ap.ranked||[]).map(x=>`
     <div class="dopt${x.id===r?" rec":""}">${x.id===r?`<span class="tag">Best measured</span>`:""}
       <div class="dt">${esc(x.label)}</div>
-      <div class="dd">${esc(x.detail)}</div>
+      <div class="dd">${esc(x.detail)}</div>${riskLine(x)}
       <div class="dgo"><button onclick="decideReview('${o.id}','${x.id}')">Choose this</button></div></div>`).join("")}
   </div>`;
 }
@@ -3707,6 +3715,8 @@ function goalSummary(p,f,rules){
           <div class="acts" style="margin-top:6px"><button class="acc" onclick="resolveGoalNow(this)">Re-solve now</button></div></div>`}
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
       ${hl&&hl.without_rules_pct!=null?_chip(`${hl.without_rules_pct}% without them${offH!=null?`, but a ${Math.round(offH)}% chance the book halves`:""}`):""}
+      ${hl&&hl.worst_fall_at_bar_pct!=null?_chip(`worst fall up to ${hl.worst_fall_at_bar_pct}%${hl.benchmark_worst_fall_at_bar_pct!=null?` (SPY ${hl.benchmark_worst_fall_at_bar_pct}%)`:""}`):""}
+      ${hl&&hl.p_beat_benchmark_pct!=null?_chip(`ends ahead of SPY in ${hl.p_beat_benchmark_pct}% of paths`):""}
       ${need!=null&&exp!=null?_chip(`needs ${need}%/yr · expected ${exp}%`):""}
       ${exp==null&&p.portfolio_expected_roi_pct!=null
         // PR 16, kept on the new card: a return not from the goal model says its basis.

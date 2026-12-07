@@ -457,7 +457,20 @@ def _benchmark_tail(daily, ids, *, years, nav, target, monthly, p_star, book_tai
             "label": "the S&P 500" if ticker == "SPY" else "a US stock index fund",
             "basis": "history, no rules, no cash", "p_goal_pct": st["p_goal_pct"], "median": st["median"],
             "p_halve_pct": st["p_halve_pct"], "amount_at_confidence": st["amount_at_confidence"],
+            # PR 180.1: the index's own worst fall, on the same bar, beside the book's.
+            "worst_fall_at_bar_pct": st.get("worst_fall_at_bar_pct"),
+            "worst_fall_median_pct": st.get("worst_fall_median_pct"),
             "book_amount_at_confidence_history": (book_tail or {}).get("amount_at_confidence")}
+
+
+def _fall_and_beat(on: dict, tail: dict) -> dict:
+    """PURE. PR 180.1: the three numbers every option shows beside its goal chance. From
+    the rules-as-armed run when there is one, else from the no-rules tail."""
+    src = on if on.get("worst_fall_at_bar_pct") is not None else tail
+    return {"worst_fall_at_bar_pct": src.get("worst_fall_at_bar_pct"),
+            "worst_fall_median_pct": src.get("worst_fall_median_pct"),
+            "p_beat_benchmark_pct": (on.get("p_beat_benchmark_pct") if on.get("p_beat_benchmark_pct") is not None
+                                     else tail.get("p_beat_benchmark_pct"))}
 
 
 def below_benchmark(bm: dict | None, lv: dict | None) -> bool:
@@ -608,10 +621,39 @@ def goal_solve(prep: dict, *, sleeves_pct: dict[str, float], core_basket: dict[s
     rf_daily = rf / paths.TRADING_DAYS
     daily = np.column_stack([paths.recentre(ils, est0["mu"][:-1], vol_scale=est_kw.get("vol_scale")), np.full(ils.shape[0], rf_daily)])
 
+    _bd = None
+    if prep.get("bench_ils") is not None:
+        _b = np.asarray(prep["bench_ils"], dtype=float)
+        if _b.shape[0] == ils.shape[0]:
+            _ui = next((i for i, a in enumerate(assets) if a["id"] == BENCHMARK_ID), None)
+            _mu = float(est0["mu"][_ui]) if _ui is not None else float(_b.mean() * paths.TRADING_DAYS)
+            _vs = est_kw.get("vol_scale")
+            _vsb = [float(np.asarray(_vs)[_ui])] if (_vs is not None and _ui is not None
+                                                     and _ui < np.asarray(_vs).size) else None
+            _bd = paths.recentre(_b[:, None], np.array([_mu]), vol_scale=_vsb)[:, 0]
+    # PR 180.1 (D162): SPY on the SAME blocks, once per path count, for the path-by-path
+    # "chance to end ahead of SPY". Same seed, block, history length and path count ->
+    # the same block starts (engines/paths.vs_benchmark).
+    _bench_sims: dict = {}
+
+    def _bench_sim(n):
+        if _bd is None:
+            return None
+        if n not in _bench_sims:
+            try:
+                _bench_sims[n] = paths.simulate(_bd, years=years, n_paths=n)
+            except ValueError:
+                _bench_sims[n] = None
+        return _bench_sims[n]
+
     def tail_of(s):
         w_full = _expand(book(s), sleeve_idx, core_vec, cash_idx, n_full)
-        return paths.goal_stats(paths.simulate(daily @ w_full, years=years), nav=nav, target=target,
-                                monthly=monthly, p_star=p_star)
+        sim = paths.simulate(daily @ w_full, years=years)
+        st = paths.goal_stats(sim, nav=nav, target=target, monthly=monthly, p_star=p_star)
+        bs = _bench_sim(sim["n_paths"])
+        if bs is not None:
+            st.update(paths.vs_benchmark(sim, bs, nav=nav, monthly=monthly))
+        return st
     tail_before = tail_of(now_s)
     tail_after = tail_of(proposed) if acting else tail_before
     tail_gate = None
@@ -679,14 +721,20 @@ def goal_solve(prep: dict, *, sleeves_pct: dict[str, float], core_basket: dict[s
             vols = unit_daily[:, :k].std(axis=0)
             g_spec = {**rules["guard"], "col": int(np.argmax(vols))}
 
-        def run(sl=None, gd="same", years_=None, monthly_=None, target_=None, **kw):
+        def run(sl=None, gd="same", years_=None, monthly_=None, target_=None, _vs_bench=False, **kw):
             sim = paths.simulate_rules(unit_daily, w_book, years=years if years_ is None else years_,
                                        sleeves=sl_specs if sl is None else sl,
                                        guard=g_spec if gd == "same" else gd,
                                        monthly=monthly if monthly_ is None else monthly_,
                                        nav=nav, rf_daily=rf_daily, **kw)
-            return paths.rules_stats(sim, target=target if target_ is None else target_, p_star=p_star)
-        r_off, r_on, r_fix = run(rules_on=False), run(), run(reentry="rebound")
+            st = paths.rules_stats(sim, target=target if target_ is None else target_, p_star=p_star)
+            # PR 180.1: the rules as armed, against SPY on the same blocks (same history length).
+            if _vs_bench and years_ is None and monthly_ is None and unit_daily.shape[0] == ils.shape[0]:
+                bs = _bench_sim(sim["n_paths"])
+                if bs is not None:
+                    st.update(paths.vs_benchmark(sim, bs, nav=nav, monthly=monthly))
+            return st
+        r_off, r_on, r_fix = run(rules_on=False, _vs_bench=True), run(_vs_bench=True), run(reentry="rebound")
         # PR 104b: a preview (light) asks "what if these rules", not "which rules".
         tuning = None if light else _tune_protection(run, sl_specs, g_spec, rules, sleeve_ids, unit_daily, k, r_on,
                                                      floor=halve_floor_pct)
@@ -750,6 +798,8 @@ def goal_solve(prep: dict, *, sleeves_pct: dict[str, float], core_basket: dict[s
     else:
         headline = {"p_goal_pct": min(before["goal_probability_pct"], tail_before["p_goal_pct"]),
                     "without_rules_pct": None, "basis": "model_and_history"}
+    # PR 180.1 (D162): beside the goal's chance, the worst fall and the chance to end ahead of SPY.
+    headline.update(_fall_and_beat((rules_block or {}).get("on") or {}, tail_before))
     # Eran (D1 b): size the suggestions on the book AFTER "Retune your
     # protection" when that card exists, else on his rules as they are.
     sizing_rules = None
@@ -864,18 +914,11 @@ def goal_solve(prep: dict, *, sleeves_pct: dict[str, float], core_basket: dict[s
     # lever may offer a target below what an index fund reaches. Same history,
     # same re-centred drift, same seed (so the same blocks), same deposits,
     # deadline and confidence bar; the fund holds no cash and runs no rules.
-    _bd = None
-    if prep.get("bench_ils") is not None:
-        _b = np.asarray(prep["bench_ils"], dtype=float)
-        if _b.shape[0] == ils.shape[0]:
-            _ui = next((i for i, a in enumerate(assets) if a["id"] == BENCHMARK_ID), None)
-            _mu = float(est0["mu"][_ui]) if _ui is not None else float(_b.mean() * paths.TRADING_DAYS)
-            _vs = est_kw.get("vol_scale")
-            _vsb = [float(np.asarray(_vs)[_ui])] if (_vs is not None and _ui is not None
-                                                     and _ui < np.asarray(_vs).size) else None
-            _bd = paths.recentre(_b[:, None], np.array([_mu]), vol_scale=_vsb)[:, 0]
+    # (_bd, SPY's re-centred ILS series, is built above, before the tails: PR 180.1.)
     benchmark = _benchmark_tail(daily, ids, years=years, nav=nav, target=target, monthly=monthly, bench_daily=_bd,
                                 p_star=p_star, book_tail=tail_base)
+    # PR 180.1: SPY's own worst fall at the same bar, beside the book's in the headline.
+    headline["benchmark_worst_fall_at_bar_pct"] = (benchmark or {}).get("worst_fall_at_bar_pct")
     for m in (before, after):
         m.pop("volatility", None)
     return {"ok": True, "mode": "goal", "outcome": outcome, "material": bool(material),
@@ -1863,8 +1906,11 @@ async def score_books(session, user, books: list[dict[str, float]], *,
                    # C29: the amount reached at the bar, rules as armed -- what the review ranks on.
                    "amount_at_confidence": on.get("amount_at_confidence"),
                    "benchmark": ({k: (v.get("benchmark") or {}).get(k)
-                                  for k in ("ticker", "label", "amount_at_confidence")}
+                                  for k in ("ticker", "label", "amount_at_confidence", "worst_fall_at_bar_pct")}
                                  if v.get("benchmark") else None),
+                   # PR 180.1 (D162): the worst fall from a high at the goal's bar, and the chance
+                   # of ending ahead of SPY counted path by path -- both with the rules as armed.
+                   **_fall_and_beat(on, (v.get("tail") or {}).get("before") or {}),
                    "growth_cagr_pct": (v.get("before") or {}).get("growth_cagr_pct"),
                    # PR 136a: the sizes the goal model would choose for THIS set of sleeves.
                    "proposed": {s["id"]: s.get("proposed_pct") for s in v.get("sleeves") or []
