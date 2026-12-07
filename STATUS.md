@@ -67,7 +67,24 @@ count 45 -> 46.
 Gate: full suite on local Postgres 16 (Python 3.13), four shards: 3,243 passed, 1 failed -- the known
 Python-3.13-only `test_the_two_cards_are_gone_from_the_source` (CI runs 3.12). ruff 0.15.22 clean.
 
-**Smoke.** `scripts/smoke/smoke-pr180-2-drawdown-budget.ps1`. Pending.
+**Smoke.** `scripts/smoke/smoke-pr180-2-drawdown-budget.ps1`. **Production `a9e39ca`: FAIL 13/2/0** (Mon 2026-12-07
+~22:30 Israel): budget 20%, guard level 15% computed, start 2026-12-07, the book 0% below its high since then, no
+de-risk card, the guard's status reads the new high -- but the book's guard rule was still at **25%** and no rule
+event `by: budget` existed.
+**Root cause (proven by reproduction).** `GET /recommendations` commits only when `card_sightings.record` reports a
+newly sighted card (C34); otherwise the request ends and every flush made during the build is rolled back.
+`sync_guard` flushes. Production had sighted its one card earlier that day, so the smoke's build moved the guard and
+then lost the move. Reproduced: the same build with `record` returning 0 leaves the guard at 25.0; returning 7 (new
+sightings) moves it to 15.0.
+Ruled out: the budget being off (`/plan` served 20% and guard 15 from the same `budget_pct()`); `sync_guard` failing
+(it moves the guard whenever the request commits); the guard rule not found (its status already read the high since
+the budget began, so `augment` found it in that same request).
+**Blast radius:** PR 179.1's `plan_versions.observe` on Today had the same gap -- its safety net worked only through
+the Plan routes and `/plan/versions`, which commit (that is where production's baseline came from).
+Why silent: both writers never raise and log nothing on success, and the response is built either way.
+**Fix (PR 180.2b):** `apply_gate` commits right after `observe` / `sync_guard` when either wrote something (the
+session does not expire on commit, so the build reads on). Test: a Today build with no new sightings moves the guard
+to 15% and keeps the baseline version. Gate (180.2b): Postgres 16, 3,244 passed, 1 known Python-3.13-only failure.
 
 ## PR 180.1 -- Every option shows its worst fall and its chance to end ahead of SPY (D162)
 

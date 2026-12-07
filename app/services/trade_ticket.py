@@ -428,9 +428,16 @@ async def apply_gate(session, user, cards: list[dict], *, now: datetime | None =
                       if r.family != "exit" and r.decided_at and r.decided_at.astimezone(TZ).date() >= q0
                       for x in (r.legs or []))
         from app.services import drawdown_budget, plan_versions
-        await plan_versions.observe(session, user)
+        wrote = await plan_versions.observe(session, user) is not None
         # PR 180.2 (D163): the book's guard sits at 75% of the drawdown budget.
-        await drawdown_budget.sync_guard(session, user)
+        wrote = (await drawdown_budget.sync_guard(session, user) is not None) or wrote
+        if wrote:
+            # PR 180.2 fix: GET /recommendations commits only when a card is newly sighted
+            # (C34); on a later build these writes were flushed and then rolled back --
+            # production kept the guard at 25% (smoke a9e39ca). Commit them where they are
+            # made. The session does not expire on commit (database.py), so the build
+            # reads on unchanged.
+            await session.commit()
         reshape = await plan_versions.annotate(session, user, cards)
         stops = await stop_changes(session, user) if any(changes_stop_widths(c) for c in cards) else None
         return gate(cards, now=now, decisions=decisions, reshape=reshape, stops=stops,

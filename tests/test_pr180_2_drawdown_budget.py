@@ -163,3 +163,36 @@ def test_the_plan_shows_the_budget_beside_the_goal(budget):
     assert b["pct"] == 20.0 and b["guard_pct"] == 15.0 and b["since"] == date.today().isoformat()
     assert again["drawdown_budget"]["since"] == b["since"]
     assert p["thresholds_defaults"]["drawdown_budget_pct"] == 20.0
+
+
+@pytest.mark.asyncio
+async def test_the_guard_move_survives_a_today_build_that_commits_nothing_else(own_session, budget, monkeypatch):
+    """Production a9e39ca: GET /recommendations commits only when a card is newly sighted
+    (C34). The second build of the day sighted nothing new, so the guard's move was flushed
+    and rolled back -- it stayed at 25%. Reproduced here with no new sightings."""
+    from sqlalchemy import select
+
+    from app.models.tables import PlanVersion, TradingRule, User
+    from app.services import card_sightings
+
+    async def _none_new(*a, **k):
+        return 0
+    monkeypatch.setattr(card_sightings, "record", _none_new)
+    logging.disable(logging.CRITICAL)
+    try:
+        with TestClient(m.app) as c:
+            _seed(c)
+            async with own_session() as s:
+                u = (await s.execute(select(User))).scalars().first()
+                s.add(TradingRule(subject=u.email, ticker="__BOOK__", rule_type="drawdown_guard", mode="pct",
+                                  level=25.0, active=True))
+                await s.commit()
+            assert c.get("/api/v1/recommendations").status_code == 200
+            async with own_session() as s:
+                lv = [r.level for r in (await s.execute(select(TradingRule).where(
+                    TradingRule.ticker == "__BOOK__"))).scalars().all()]
+                versions = (await s.execute(select(PlanVersion))).scalars().all()
+    finally:
+        logging.disable(logging.NOTSET)
+    assert lv == [15.0]
+    assert [v.source for v in versions] == ["baseline"], "PR 179.1's safety net is kept the same way"
