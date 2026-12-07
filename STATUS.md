@@ -85,6 +85,9 @@ Why silent: both writers never raise and log nothing on success, and the respons
 **Fix (PR 180.2b):** `apply_gate` commits right after `observe` / `sync_guard` when either wrote something (the
 session does not expire on commit, so the build reads on). Test: a Today build with no new sightings moves the guard
 to 15% and keeps the baseline version. Gate (180.2b): Postgres 16, 3,244 passed, 1 known Python-3.13-only failure.
+**Production `3bce976` (180.2b): PASS 15/0/0** -- one book guard, active, 15%, "0.0% below the peak (2026-12-07, the
+high since the budget began 2026-12-07)"; recorded "Set by your drawdown budget: book guard 15% (was 25%)"; no
+de-risk card; goal chance 9.2%; nothing degraded.
 
 ## PR 180.1 -- Every option shows its worst fall and its chance to end ahead of SPY (D162)
 
