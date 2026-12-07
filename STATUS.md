@@ -72,7 +72,11 @@ off (`conftest`).
 Gate: full suite on local Postgres 16 (Python 3.13), four shards: 3,227 passed, 1 failed -- the known
 Python-3.13-only `test_the_two_cards_are_gone_from_the_source` (CI runs 3.12). ruff 0.15.22 clean.
 
-**Smoke.** `scripts/smoke/smoke-pr179-2-transition-and-stops.ps1` (read-only). Pending.
+**Smoke.** `scripts/smoke/smoke-pr179-2-transition-and-stops.ps1` (read-only). **Production `dcabd8c`: PASS 10/0/2**
+(Mon 2026-12-07 evening, Israel): settings 20 / 30 on the sheet; 59 card-made stop-width changes in the history, last
+2026-12-05, and `rec_protection_one_exit` (SMH 27.5% -> 55.6%) now waits until 2027-01-04 with reason stop_cadence;
+nothing degraded, 1 plan version, ticket and budget, scorecard 192, SPY in shekels. SKIP x2: no realign card on
+Today, and no plan change in 30 days for the transition rule to act on.
 
 ## PR 179.1 -- Every version of the plan, one change a month, and what a switch costs (D160)
 
