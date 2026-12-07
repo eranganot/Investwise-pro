@@ -7145,6 +7145,10 @@ async def apply_recommendation(session: AsyncSession, user: User, rec_id: str,
             "executed" if kind in _ACTIONABLE_KINDS else "acknowledged",
             {"kind": kind, **detail} if detail else {"kind": kind})
 
+    # PR 179.1 (D160): a plan card writes its version (nothing if the intent did not change).
+    if kind in _PLAN_VERSION_KINDS:
+        await _plan_version(session, user, rec, kind)
+
     # kind == "none" -> acknowledged only; say so rather than claiming an edit
     if kind not in _ACTIONABLE_KINDS:
         return {"applied": "none", "advisory": True, "title": rec["title"],
@@ -7162,6 +7166,24 @@ async def apply_recommendation(session: AsyncSession, user: User, rec_id: str,
         session, user, kind, rec_id, nav_before, book_before, detail)
     await _journal(session, user, rec, spec, kind, rec_id, detail, ticket_id=ticket_id)
     return {"applied": kind, "title": rec["title"], **detail, **conservation}
+
+
+_PLAN_VERSION_KINDS = frozenset({"frontier_core", "frontier_resize", "sleeve_move",
+                                 "set_objective_and_rebalance", "set_plan", "book_review"})
+
+
+async def _plan_version(session, user, rec: dict, kind: str) -> None:
+    """PR 179.1: the plan version a plan card made. Accepting a card that waited for
+    the 30 days is the override, and the row says so. Never raises."""
+    from app.services import plan_versions
+    try:
+        hold = (rec.get("ticket_hold") or {}).get("reason")
+        row = await plan_versions.record(session, user, f"card:{kind}", override=(hold == "reshape"),
+                                         note=str(rec.get("title") or ""))
+        if row is not None:
+            await session.commit()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("plan version after %s: %s", kind, exc)
 
 
 async def _journal(session, user, rec: dict, spec: dict, kind: str, rec_id: str,

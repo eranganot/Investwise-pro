@@ -23,7 +23,6 @@ one per source and minute for legs a card did not name.
 from __future__ import annotations
 
 import bisect
-import hashlib
 import logging
 import re
 from datetime import date, datetime, timedelta, timezone
@@ -139,19 +138,11 @@ def legs_of(detail: dict) -> list[dict]:
 
 
 async def plan_version(session, user) -> str | None:
-    """A short fingerprint of the plan a decision was made under: objective + sleeves."""
-    from sqlalchemy import select
-
-    from app.models.tables import PlanSleeve
-    from app.services.plan_service import get_plan
+    """The fingerprint of the plan a decision was made under (PR 179.1: the same one
+    `plan_versions` keys its rows by -- objective, core, sleeves, cash, limits)."""
+    from app.services import plan_versions
     try:
-        plan = await get_plan(session, user)
-        rows = (await session.execute(select(PlanSleeve).where(
-            PlanSleeve.subject == getattr(user, "email", None)))).scalars().all()
-        parts = [str(getattr(plan, "objective", "") or "")]
-        parts += sorted(f"{r.strategy_id}:{float(r.sleeve_pct or 0):.2f}:{int(bool(r.is_core))}"
-                        for r in rows)
-        return hashlib.sha1("|".join(parts).encode()).hexdigest()[:12]
+        return plan_versions.fingerprint(await plan_versions.intent_of(session, user))
     except Exception:  # noqa: BLE001
         return None
 

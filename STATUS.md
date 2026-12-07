@@ -1,6 +1,6 @@
 # InvestWise Pro — Status
 
-_Last updated: 2026-12-07 by Claude (PR 179.0: plan_versions migration alone, D160; PR 178: what a trade costs, a quarterly turnover budget, the family track record, bands at the tuner's width, D159; PR 177b: one Accept for the weekly ticket; PR 177: urgent now, routine on a weekly ticket, D158; PR 176.3: one accept, one rebuilt decision; PR 176.2: the decision journal and "Did it work?", D157; PR 176.1: losses offset gains in the tax year, D156; PR 176.0: migration 0031 alone; PR 175: the account chart's SPY line is in shekels, D154; the trade-quality plan, D155). Last product PR: **177b**. **Active plan:** [`docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md`](docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md) (PR 175-180; next PR 176). How to work: [`docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md`](docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md) §0-§1. Sleeve plan [`docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md`](docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md): **complete** (PR 131-136b); follow-ups in BACKLOG P14-P19, O6, V3, C15-C17. 2026-10-22 review: PR 139-148 plan in the review doc. Gate until GitHub Actions minutes reset on 2026-11-01: full suite on local SQLite and local Postgres (Python 3.12), ruff on app and tests, and the PR's smoke against a locally served build; then the same smoke on production after deploy._
+_Last updated: 2026-12-07 by Claude (PR 179.1: plan versions on every path, one change a month, switching cost, D160; PR 179.0: plan_versions migration alone, D160; PR 178: what a trade costs, a quarterly turnover budget, the family track record, bands at the tuner's width, D159; PR 177b: one Accept for the weekly ticket; PR 177: urgent now, routine on a weekly ticket, D158; PR 176.3: one accept, one rebuilt decision; PR 176.2: the decision journal and "Did it work?", D157; PR 176.1: losses offset gains in the tax year, D156; PR 176.0: migration 0031 alone; PR 175: the account chart's SPY line is in shekels, D154; the trade-quality plan, D155). Last product PR: **177b**. **Active plan:** [`docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md`](docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md) (PR 175-180; next PR 176). How to work: [`docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md`](docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md) §0-§1. Sleeve plan [`docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md`](docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md): **complete** (PR 131-136b); follow-ups in BACKLOG P14-P19, O6, V3, C15-C17. 2026-10-22 review: PR 139-148 plan in the review doc. Gate until GitHub Actions minutes reset on 2026-11-01: full suite on local SQLite and local Postgres (Python 3.12), ruff on app and tests, and the PR's smoke against a locally served build; then the same smoke on production after deploy._
 
 **What this file is:** the changelog. Newest first, one `## PR NN — …` entry per shipped PR, covering what changed, why,
 how it was verified (tests, smoke result with SHA, QA), and what is still broken on purpose. Add an entry every time you ship.
@@ -37,6 +37,49 @@ how it was verified (tests, smoke result with SHA, QA), and what is still broken
   - Rotate the GitHub PAT and the Railway token.
 
 ---
+
+## PR 179.1 -- Every version of the plan, one change a month, and what a switch costs (D160)
+
+**What a version is** (D160): a change to the plan's intent -- objective, core, sleeves and their sizes, cash target,
+leveraged ceiling, commodities carve-out (`plan_versions.intent_of`, fingerprinted). Not a version: a sleeve's own
+signal moving its target, stop widths (179.2), goal fields (target return, date) and card thresholds.
+
+**Recorded from every path that changes it** (the inventory, 2026-12-07: only the target solver kept any history):
+`PUT /plan` (when it names an intent field that differs), sleeve delete and swap, core set and clear, target apply and
+undo, `/strategies/{id}/apply`, and the plan cards (frontier_core, frontier_resize, sleeve_move,
+set_objective_and_rebalance, book_review, set_plan when it sets an intent field). A safety net, `observe`, runs on
+every Today build and on each plan route before it writes: a change no path reported is recorded as `observed`, and
+the first row of a book is the `baseline` (the plan as it was; it does not start the 30 days).
+`decisions.plan_version` now carries the same fingerprint, so a decision belongs to the version it was made under.
+
+**One change every 30 days** (setting `reshape_min_days`, 0 = off). The Plan routes answer 409 `RESHAPE_COOLDOWN`
+inside it; the app explains why and asks, and "Change anyway" sends `override=true`. A plan card waits on Today
+(reason `reshape`, with the date it is free); accepting it there is the override. Either way the version row says
+`override`. Plan cards are exempt from the turnover budget -- their limit is this one.
+
+**Before you accept a plan card** it shows the switching cost -- the trades from today's holdings to the new target:
+tax after this year's losses + 0.05% spread, the turnover as a share of the book, and how much the current plan
+would cost anyway -- and the current version's record: since when, the book against SPY in shekels, and the
+decisions made under it with their +20-day result. The what-if is computed, not written: a core switch keeps the
+core's share and changes its basket; a sleeve move scales or removes sleeves and the core takes up the difference
+(an estimate: holds and the leveraged ceiling are not re-applied).
+**Plan > Did it work? > Plan versions** lists every version with its record. `GET /api/v1/plan/versions`.
+
+**Not in this PR:** a switch spread over two tickets past 20% turnover, transition legs exempt from the budget, and
+stop widths only with a plan change or a monthly retune -- PR 179.2. Manual changes on the Plan tab are gated and
+recorded but show no switching cost before the tap (the realign card that follows carries PR 178's cost line).
+
+**Tests.** `test_pr179_1_plan_versions.py` (12): the fingerprint is the intent; a goal field is not a plan change;
+the 30 days (the baseline does not count, `observed` does); the record between two dates; the switching cost (tax
+inside this year's losses is 0); a core switch and a sleeve move as targets; a plan card waits and a routine card
+does not; the budget never holds a plan card; a second change via the route is 409 and the override is recorded
+(three rows: baseline, change, override); a change through the bare primitive is caught as `observed`; accepting a
+waiting plan card records the override. The suite runs with the minimum off (`conftest`). Changed on purpose: the
+settings count (42 -> 43). `sw.js` iw-v83.
+Gate: full suite on local Postgres 16 (Python 3.13), four shards: 3,220 passed, 1 failed -- the known
+Python-3.13-only `test_the_two_cards_are_gone_from_the_source` (CI runs 3.12). ruff 0.15.22 clean.
+
+**Smoke.** `scripts/smoke/smoke-pr179-1-plan-versions.ps1` (GETs; the first read records the baseline). Pending.
 
 ## PR 179.0 -- Migration 0032: plan_versions, alone (D160)
 

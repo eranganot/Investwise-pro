@@ -295,7 +295,7 @@ async def apply_strategy_preview(session, user, s, plan, mix, nav, *,
 
 
 @router.post("/strategies/{strategy_id}/apply", dependencies=[Depends(require_role(Role.ANALYST))])
-async def apply(strategy_id: str, sleeve_pct: float | None = None,
+async def apply(strategy_id: str, sleeve_pct: float | None = None, override: bool = False,
                 session: AsyncSession = Depends(get_session),
                 user: User = Depends(acting_user)) -> dict:
     """Apply a strategy. ``sleeve_pct`` is how much of the book it governs.
@@ -304,7 +304,11 @@ async def apply(strategy_id: str, sleeve_pct: float | None = None,
     rather than to 100%: putting an entire portfolio into a 3x fund because the
     model basket says so in isolation is not a default anyone wants.
     """
-    return await apply_strategy(session, user, strategy_id, sleeve_pct)
+    from app.api.routes.plan import _reshape_gate, _reshape_record
+    await _reshape_gate(session, user, override)
+    out = await apply_strategy(session, user, strategy_id, sleeve_pct)
+    await _reshape_record(session, user, f"route:apply_strategy:{strategy_id}"[:48], override)
+    return out
 
 
 class LoadBasketRequest(BaseModel):

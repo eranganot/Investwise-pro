@@ -72,6 +72,24 @@ async def _goal_chance(session, user) -> dict | None:
         return None
 
 
+async def _reshape_gate(session, user, override: bool) -> None:
+    """PR 179.1 (D160): one plan version a month. 409 inside it unless `override=true`."""
+    from app.services import plan_versions
+    await plan_versions.observe(session, user)     # the state before, if nothing recorded it yet
+    why = await plan_versions.refusal(session, user, override=override)
+    if why:
+        raise HTTPException(status_code=409, detail=why)
+
+
+async def _reshape_record(session, user, source: str, override: bool) -> None:
+    """The version this change made (nothing if the intent did not change), committed."""
+    from app.services import plan_versions
+    cd = await plan_versions.cooldown(session, user)
+    row = await plan_versions.record(session, user, source, override=bool(override and cd.get("active")))
+    if row is not None:
+        await session.commit()
+
+
 @router.get("/plan")
 async def get_my_plan(session: AsyncSession = Depends(get_session), user: User = Depends(acting_user)) -> dict:
     plan = await get_plan(session, user)
@@ -82,9 +100,14 @@ async def get_my_plan(session: AsyncSession = Depends(get_session), user: User =
 
 
 @router.put("/plan", dependencies=[Depends(require_role(Role.ANALYST))])
-async def put_my_plan(req: PlanRequest, session: AsyncSession = Depends(get_session),
+async def put_my_plan(req: PlanRequest, override: bool = False,
+                      session: AsyncSession = Depends(get_session),
                       user: User = Depends(acting_user)) -> dict:
     fields = req.model_dump()
+    from app.services import plan_versions as _pvs
+    _reshape = _pvs.intent_changes(fields, await _pvs.intent_of(session, user))
+    if _reshape:
+        await _reshape_gate(session, user, override)
     th_req = fields.pop("thresholds", None)
     plan = await upsert_plan(session, user, **fields)
     if th_req is not None:
@@ -104,6 +127,8 @@ async def put_my_plan(req: PlanRequest, session: AsyncSession = Depends(get_sess
         from decimal import Decimal
         plan.target_amount = Decimal(str(goal["target"]))
     await session.commit()
+    if _reshape:
+        await _reshape_record(session, user, "route:put_plan", override)
     out = pv.plan_dict(plan, stats, goal)
     out["goal_chance"] = await _goal_chance(session, user)
     return out
@@ -142,7 +167,7 @@ async def fund_my_sleeves(dry_run: bool = True,
 
 @router.delete("/plan/sleeves/{strategy_id}",
                dependencies=[Depends(require_role(Role.ANALYST))])
-async def remove_my_sleeve(strategy_id: str,
+async def remove_my_sleeve(strategy_id: str, override: bool = False,
                            session: AsyncSession = Depends(get_session),
                            user: User = Depends(acting_user)) -> dict:
     """Stop running a sleeve, and put its caps back where they belong.
@@ -157,12 +182,15 @@ async def remove_my_sleeve(strategy_id: str,
     """
     from app.services.strategy_service import retire_sleeve
 
-    return await retire_sleeve(session, user, strategy_id)
+    await _reshape_gate(session, user, override)
+    out = await retire_sleeve(session, user, strategy_id)
+    await _reshape_record(session, user, "route:remove_sleeve", override)
+    return out
 
 
 @router.post("/plan/sleeves/{strategy_id}/swap",
              dependencies=[Depends(require_role(Role.ANALYST))])
-async def swap_my_sleeve(strategy_id: str, to: str,
+async def swap_my_sleeve(strategy_id: str, to: str, override: bool = False,
                          session: AsyncSession = Depends(get_session),
                          user: User = Depends(acting_user)) -> dict:
     """Swap this sleeve for another strategy at the SAME size.
@@ -185,7 +213,10 @@ async def swap_my_sleeve(strategy_id: str, to: str,
     """
     from app.services.strategy_service import swap_sleeve
 
-    return await swap_sleeve(session, user, from_id=strategy_id, to_id=to)
+    await _reshape_gate(session, user, override)
+    out = await swap_sleeve(session, user, from_id=strategy_id, to_id=to)
+    await _reshape_record(session, user, "route:swap_sleeve", override)
+    return out
 
 
 @router.get("/plan/core/options")
@@ -200,7 +231,7 @@ class CoreIn(BaseModel):
 
 
 @router.post("/plan/core", dependencies=[Depends(require_role(Role.ANALYST))])
-async def set_my_core(body: CoreIn,
+async def set_my_core(body: CoreIn, override: bool = False,
                       session: AsyncSession = Depends(get_session),
                       user: User = Depends(acting_user)) -> dict:
     """Name the strategy that manages the core, directly.
@@ -216,14 +247,16 @@ async def set_my_core(body: CoreIn,
     """
     from app.services import sleeve_service as sv
 
+    await _reshape_gate(session, user, override)
     out = await sv.set_core(session, user, body.strategy_id)
     if out.get("ok"):
         await session.commit()
+        await _reshape_record(session, user, "route:set_core", override)
     return out
 
 
 @router.delete("/plan/core", dependencies=[Depends(require_role(Role.ANALYST))])
-async def clear_my_core(session: AsyncSession = Depends(get_session),
+async def clear_my_core(override: bool = False, session: AsyncSession = Depends(get_session),
                         user: User = Depends(acting_user)) -> dict:
     """Go back to a core managed by the objective alone.
 
@@ -234,9 +267,11 @@ async def clear_my_core(session: AsyncSession = Depends(get_session),
     """
     from app.services import sleeve_service as sv
 
+    await _reshape_gate(session, user, override)
     out = await sv.clear_core(session, user)
     if out.get("ok"):
         await session.commit()
+        await _reshape_record(session, user, "route:clear_core", override)
     return out
 
 
@@ -281,7 +316,7 @@ class TargetApplyRequest(BaseModel):
 
 @router.post("/plan/target/apply",
              dependencies=[Depends(require_role(Role.ANALYST))])
-async def target_apply(body: TargetApplyRequest, confirm: bool = False,
+async def target_apply(body: TargetApplyRequest, confirm: bool = False, override: bool = False,
                        session: AsyncSession = Depends(get_session),
                        user: User = Depends(acting_user)) -> dict:
     """Accept the solver's answer, on the TRACKED BOOK ONLY.
@@ -298,10 +333,13 @@ async def target_apply(body: TargetApplyRequest, confirm: bool = False,
     byte-identical rather than partly rewritten.
     """
     from app.services.target_apply import apply_target
+    if confirm:
+        await _reshape_gate(session, user, override)
     out = await apply_target(session, user, resizes=body.resizes,
                              context=body.context, confirm=confirm)
     if out.get("ok"):
         await session.commit()
+        await _reshape_record(session, user, "route:target_apply", override)
     else:
         # Explicit. `apply_target` can return ok=False AFTER flushing some steps
         # (a mid-plan refusal), and only a rollback makes "nothing was written"
@@ -312,14 +350,17 @@ async def target_apply(body: TargetApplyRequest, confirm: bool = False,
 
 @router.post("/plan/target/undo",
              dependencies=[Depends(require_role(Role.ANALYST))])
-async def target_undo(confirm: bool = False,
+async def target_undo(confirm: bool = False, override: bool = False,
                       session: AsyncSession = Depends(get_session),
                       user: User = Depends(acting_user)) -> dict:
     """Restore the sizes the last apply replaced. Also places no order."""
     from app.services.target_apply import undo_last
+    if confirm:
+        await _reshape_gate(session, user, override)
     out = await undo_last(session, user, confirm=confirm)
     if out.get("ok"):
         await session.commit()
+        await _reshape_record(session, user, "route:target_undo", override)
     else:
         await session.rollback()
     return out
@@ -349,6 +390,18 @@ async def target_applications(limit: int = 20,
          "allocated_pct_after": r.allocated_pct_after,
          "apply_version": r.apply_version}
         for r in rows]}
+
+
+@router.get("/plan/versions")
+async def plan_versions_list(limit: int = 20, session: AsyncSession = Depends(get_session),
+                             user: User = Depends(acting_user)) -> dict:
+    """PR 179.1 (D160): every version of the plan, newest first, each with its record
+    (the book against SPY in shekels while it ran, and the decisions made under it), and
+    the 30-day minimum. Read-only, though the first read records the baseline."""
+    from app.services import plan_versions
+    await plan_versions.observe(session, user)
+    await session.commit()
+    return await plan_versions.history(session, user, limit=limit)
 
 
 @router.get("/plan/target/accepted")

@@ -200,13 +200,15 @@ def gate(cards: list[dict], *, now: datetime, decisions: list[dict],
          open_hours: float | None = None, cooldown_days: int | None = None,
          nav: float = 0.0, quarter_turnover_ils: float = 0.0, budget_x: float | None = None,
          family_records: dict | None = None, min_scored: int | None = None,
-         year_gain_ils: float = 0.0, cgt_rate: float = 0.25) -> dict:
+         year_gain_ils: float = 0.0, cgt_rate: float = 0.25,
+         reshape: dict | None = None) -> dict:
     """PURE. Split Today's cards into the ones shown now and the ones held.
 
     `decisions`: recent routine decisions as {"card_id", "decided_on" (date), "family",
     "legs": [{"ticker", "side"}]} -- the journal (PR 176.2). Returns
     {"shown": [...], "held": [...], "window": {...}}; a held card carries
     `ticket_hold = {"reason", "why", "until"}` and every trading card its `tier`.
+    `reshape`: `plan_versions.cooldown` -- inside it a plan-change card waits (PR 179.1).
     """
     cooldown_days = int(COOLDOWN_TRADING_DAYS if cooldown_days is None else cooldown_days)
     budget_x = float(TURNOVER_BUDGET_X if budget_x is None else budget_x)
@@ -223,9 +225,24 @@ def gate(cards: list[dict], *, now: datetime, decisions: list[dict],
         if day is None or trading_days_between(day, today) >= cooldown_days:
             continue
         recent.append({**d, "decided_on": day})
+    from app.services.plan_versions import is_plan_card
     shown, held = [], []
     for c in cards:
         tier = tier_of(c)
+        plan_card = is_plan_card(c)
+        if plan_card and reshape and reshape.get("active"):
+            # PR 179.1 (D160): one plan version a month. Accepting it here is the
+            # one-tap override, and the version it makes records that it was one.
+            if tier != "none":
+                c["tier"] = tier
+            c["ticket_hold"] = {
+                "reason": "reshape",
+                "why": (f"Your plan last changed {reshape.get('days_since')} day(s) ago. It changes at most once "
+                        f"in {reshape.get('min_days')} days, so each version has time to show whether it works. "
+                        f"Accept it here to change it anyway; the override is recorded."),
+                "until": reshape.get("next_at")}
+            held.append(c)
+            continue
         if tier == "none":
             shown.append(c)
             continue
@@ -247,7 +264,8 @@ def gate(cards: list[dict], *, now: datetime, decisions: list[dict],
                             f"scored 20 trading days on, lost {abs(float(rec['after_tax_ils'])):,.0f} ILS after tax "
                             f"against not making them. Accept it here if you still want it."),
                     "until": None, "family": fam}
-        if hold is None and over_budget:
+        if hold is None and over_budget and not plan_card:
+            # A plan change has its own limit (one a month); the budget is for routine trading.
             q_end = _quarter_end(now)
             hold = {"reason": "budget",
                     "why": (f"Routine trading this quarter is {quarter_turnover_ils:,.0f} ILS, past your budget of "
@@ -356,7 +374,10 @@ async def apply_gate(session, user, cards: list[dict], *, now: datetime | None =
         quarter = sum(float(x.get("value_ils") or 0.0) for r in rows
                       if r.family != "exit" and r.decided_at and r.decided_at.astimezone(TZ).date() >= q0
                       for x in (r.legs or []))
-        return gate(cards, now=now, decisions=decisions,
+        from app.services import plan_versions
+        await plan_versions.observe(session, user)
+        reshape = await plan_versions.annotate(session, user, cards)
+        return gate(cards, now=now, decisions=decisions, reshape=reshape,
                     weekday=int(_setting("ticket_weekday", TICKET_WEEKDAY)),
                     hour=int(_setting("ticket_hour", TICKET_HOUR)),
                     open_hours=float(_setting("ticket_open_hours", TICKET_OPEN_HOURS)),

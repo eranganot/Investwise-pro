@@ -1193,6 +1193,36 @@ async function acceptTicket(btn){
     setTimeout(()=>{ if(typeof loadToday==="function")loadToday(); },2500);
   }catch(e){$("ticketOut").textContent=String(e);btn.disabled=false;}
 }
+// PR 179.1 (D160): a plan-change card says what switching costs and how the plan it
+// replaces has done, before you accept it.
+function planLines(o){
+  const sc=o.switch_cost, pr=o.plan_record; let h="";
+  if(sc&&sc.total_ils!=null){
+    h+=`<div class="mk" style="margin:2px 0 4px" title="${esc(sc.basis||"")}">Switching costs about ${ils(sc.total_ils)}`
+      +` (tax ${ils(sc.tax_ils)}, spread ${ils(sc.spread_ils)}; trades ${sc.turnover_pct_of_book!=null?sc.turnover_pct_of_book+"% of the book":"--"})`
+      +`${sc.anyway_ils>0?` &middot; ${ils(sc.anyway_ils)} of it your current plan would cost anyway`:""}</div>`;}
+  if(pr){
+    const r=pr.record, d=String(pr.since||"").slice(0,10);
+    const perf=r?`the book ${r.book_pct>=0?"+":""}${r.book_pct}%${r.spy_pct!=null?` vs SPY ${r.spy_pct>=0?"+":""}${r.spy_pct}% in shekels`:""}`:"not enough history yet";
+    const dec=pr.scored_h20?` &middot; ${pr.decisions} decision(s), ${pr.scored_h20} scored: ${pr.after_tax_ils_h20>=0?"+":""}${ils(pr.after_tax_ils_h20)} after tax`:(pr.decisions?` &middot; ${pr.decisions} decision(s), none scored yet`:"");
+    h+=`<div class="mk" style="margin:0 0 6px">Your current plan, since ${d} (${pr.days} days): ${perf}${dec}</div>`;}
+  return h;
+}
+// PR 179.1 (D160): a plan change inside the 30-day minimum comes back 409 RESHAPE_COOLDOWN.
+// Say why, ask, and only then send it again with the override (which the version records).
+async function planFetch(url,opts){
+  const r=await fetch(url,opts);
+  if(r.status!==409) return r;
+  let j={}; try{j=await r.clone().json();}catch(e){}
+  const d=(j&&j.detail)||{};
+  if(d.refused!=="RESHAPE_COOLDOWN") return r;
+  const cd=d.cooldown||{};
+  const ok=confirm(`Your plan last changed ${cd.days_since} day(s) ago (${String(cd.last_at||"").slice(0,10)}). `
+    +`It changes at most once in ${cd.min_days} days, so each version has time to show whether it works.\n\n`
+    +`Change it anyway? The override is recorded.`);
+  if(!ok) return r;
+  return fetch(url+(url.includes("?")?"&":"?")+"override=true",opts);
+}
 function ticketNote(t){
   const held=(t&&t.held)||[]; if(!held.length)return "";
   const w=t.window||{};
@@ -1389,7 +1419,7 @@ function recCard(o){
         ${fullWhy}${impact}${fund}${alts}${how?`<div style="margin:4px 0"><b>How:</b><ol>${how}</ol></div>`:""}${auditAccordion(o)}</details>`
     : "";
   return `<div class="rec"${o.refired_because?' style="border-left:3px solid #60a5fa"':''}><div class="h"><span class="t">${o.title}</span><span class="pill ${o.severity}"${o.priority?` title="Priority ${o.priority.score}: money ${o.priority.money}, time ${o.priority.time}, your rules ${o.priority.rules}${o.priority.quality!=null?`, idea quality ${o.priority.quality}`:""}"`:""}>${o.severity==='CRITICAL'?'Important':o.severity==='HIGH'?'Worth doing':o.severity==='MEDIUM'?'Nice to have':'Minor'}</span></div>
-    ${scopeChip}${body}${cost}
+    ${scopeChip}${body}${cost}${planLines(o)}
     <div class="act">${act}</div>
     ${_ruleCardSlot(o)}
     ${chipsHtml(o)}
@@ -1581,7 +1611,7 @@ async function blockerAct(i,j,btn){
     if(!confirm(c.confirm||"Drop this sleeve?")) return;
     const out=$("blk"+i); if(btn) btn.disabled=true; if(out) out.textContent="Dropping the sleeve\u2026";
     try{
-      const resp=await fetch(`/api/v1/plan/sleeves/${encodeURIComponent(c.strategy_id)}`,{method:"DELETE"});
+      const resp=await planFetch(`/api/v1/plan/sleeves/${encodeURIComponent(c.strategy_id)}`,{method:"DELETE"});
       if(resp.status===401){location.href="/login";return;}
       const r=await resp.json();
       if(!resp.ok||!r.ok){ if(out) out.textContent="Couldn't drop it: "+(r.error||resp.status); if(btn) btn.disabled=false; return; }
@@ -2211,7 +2241,7 @@ async function saveCashRules(){
   if(!(keep>=150)){$("cr_out").innerHTML='<span class="bad">Keep at least \u20aa150 (your hard floor).</span>';return;}
   if(!(at>keep)){$("cr_out").innerHTML='<span class="bad">The investing trigger must be above what you keep.</span>';return;}
   $("cr_out").textContent="Saving\u2026";
-  try{const r=await fetch("/api/v1/plan",{method:"PUT",headers:{"Content-Type":"application/json"},
+  try{const r=await planFetch("/api/v1/plan",{method:"PUT",headers:{"Content-Type":"application/json"},
         body:JSON.stringify({cash_target_ils:keep,cash_redeploy_at_ils:at})});
     const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.detail||"Save failed");
     $("cr_out").textContent=`Saved: above ${ils(at)}, a card puts everything over ${ils(keep)} to work.`;
@@ -2474,7 +2504,7 @@ async function setCore(){
   const body={objective:$("core_obj").value, risk_tolerance:$("core_risk").value};
   const note=$("core_note"); if(note) note.textContent="Saving…";
   try{
-    const resp=await fetch("/api/v1/plan",{method:"PUT",headers:{"Content-Type":"application/json"},
+    const resp=await planFetch("/api/v1/plan",{method:"PUT",headers:{"Content-Type":"application/json"},
                                            body:JSON.stringify(body)});
     if(resp.status===401){location.href="/login";return;}
     const p=await resp.json();
@@ -2632,7 +2662,7 @@ function corePicker(){
 async function chooseCore(sid){
   const note=$("core_note"); if(note) note.textContent="Setting the core…";
   try{
-    const r=await fetch("/api/v1/plan/core",{method:"POST",
+    const r=await planFetch("/api/v1/plan/core",{method:"POST",
       headers:{"Content-Type":"application/json"},body:JSON.stringify({strategy_id:sid})});
     if(r.status===401){location.href="/login";return;}
     const j=await r.json();
@@ -2765,7 +2795,7 @@ async function tgtAccept(){
               `You can undo it.`)) return;
   TGT.busy=true; TGT.err=null; _tgtRender();
   try{
-    const r=await fetch("/api/v1/plan/target/apply?confirm=true",{
+    const r=await planFetch("/api/v1/plan/target/apply?confirm=true",{
       method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({resizes:we.resizes,
         context:{excess_pct:res.target&&res.target.excess_pct,
@@ -2887,7 +2917,7 @@ async function tgtUndo(){
   if(!confirm("Restore the sleeve sizes this replaced?\n\nAgain: plan only, no order.")) return;
   TGT.busy=true; _tgtRender();
   try{
-    const r=await fetch("/api/v1/plan/target/undo?confirm=true",{method:"POST"});
+    const r=await planFetch("/api/v1/plan/target/undo?confirm=true",{method:"POST"});
     const u=await r.json();
     if(u.ok){ TGT.applied=null; } else { TGT.err=`${u.reason}: ${u.detail||""}`; }
   }catch(e){ TGT.err=String(e); }
@@ -3234,7 +3264,31 @@ async function loadDecisions(){
     <thead><tr><th style="text-align:left">Family</th><th>Decisions</th><th>Traded</th><th>Tax</th><th>+5 days</th><th>+20 days</th><th>+60 days</th></tr></thead>
     <tbody>${rows}</tbody></table></div>`+
     (j.best.length?`<div style="margin-top:10px"><b>Best</b><ul style="margin:4px 0 0 18px">${j.best.map(item).join("")}</ul></div>`:"")+
-    (j.worst.length?`<div style="margin-top:8px"><b>Worst</b><ul style="margin:4px 0 0 18px">${j.worst.map(item).join("")}</ul></div>`:"");
+    (j.worst.length?`<div style="margin-top:8px"><b>Worst</b><ul style="margin:4px 0 0 18px">${j.worst.map(item).join("")}</ul></div>`:"")+
+    `<div id="planVersionsBox" style="margin-top:14px"></div>`;
+  loadPlanVersions();
+}
+// PR 179.1 (D160): each version of the plan and how it did while it ran.
+async function loadPlanVersions(){
+  const box=$("planVersionsBox"); if(!box)return;
+  let j=null; try{ j=await fetch("/api/v1/plan/versions").then(x=>x.json()); }catch(e){}
+  if(!j||!j.versions){ box.innerHTML=""; return; }
+  const ils=v=>(v<0?"-":"")+"\u20aa"+Math.abs(Math.round(v)).toLocaleString();
+  const pct=v=>v==null?"--":`${v>=0?"+":""}${v}%`;
+  const what=v=>{const i=v.intent||{}, sl=Object.entries(i.sleeves||{}).map(([k,x])=>`${_stratName?_stratName(k):k} ${x}%`).join(", ");
+    return `${i.objective||""}${i.core?` &middot; core ${_stratName?_stratName(i.core):i.core}`:""}${sl?` &middot; ${sl}`:""}`;};
+  const src=s=>({baseline:"first recorded",observed:"changed (no path said how)"})[s]||String(s||"").replace(/^route:|^card:/,"").replace(/_/g," ");
+  const rows=j.versions.map(v=>{const r=v.record||{};
+    return `<tr><td>${String(v.at).slice(0,10)}${v.current?' <span class="mk">now</span>':""}${v.override?' <span class="mk" title="changed inside the minimum">override</span>':""}<div class="mk">${src(v.source)}</div></td>
+      <td style="font-size:12px">${what(v)}</td><td style="text-align:right">${v.days}d</td>
+      <td style="text-align:right">${pct(r.book_pct)}</td><td style="text-align:right">${pct(r.spy_pct)}</td>
+      <td style="text-align:right">${v.scored_h20?`<b class="${v.after_tax_ils_h20>=0?'ok':'bad'}">${v.after_tax_ils_h20>=0?"+":""}${ils(v.after_tax_ils_h20)}</b>`:'<span class="mk">--</span>'}<div class="mk">${v.decisions} decisions</div></td></tr>`;}).join("");
+  const cd=j.cooldown||{};
+  box.innerHTML=`<b>Plan versions</b> <span class="mk">&middot; one change every ${j.min_days} days${cd.active?` &middot; next free ${String(cd.next_at).slice(0,10)}`:" &middot; you can change it now"}</span>
+    <div class="mk" style="margin:4px 0 8px">Each change to your core, sleeves, objective or cash target, and how the book did against SPY (both in shekels) while it ran. Decisions: what the trades made under it added after tax, 20 trading days on.</div>
+    <div style="overflow-x:auto"><table style="width:100%;font-size:13px;border-collapse:collapse">
+    <thead><tr><th style="text-align:left">From</th><th style="text-align:left">Plan</th><th>Ran</th><th>Book</th><th>SPY</th><th>Decisions</th></tr></thead>
+    <tbody>${rows}</tbody></table></div>`;
 }
 function _reloadView(){
   HMAP={};
@@ -3404,7 +3458,7 @@ async function saveGoalSheet(btn){
     const plan={};
     if(b.target_roi_pct!=null&&b.target_roi_pct!==p.target_roi_pct){plan.target_roi_pct=b.target_roi_pct;plan.target_roi_period="yearly";}
     if(b.target_date&&b.target_date!==String(p.target_date)) plan.target_date=b.target_date;
-    if(Object.keys(plan).length){const r=await fetch("/api/v1/plan",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(plan)});
+    if(Object.keys(plan).length){const r=await planFetch("/api/v1/plan",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(plan)});
       if(!r.ok) throw new Error("Saving the goal failed ("+r.status+")");}
     if(b.monthly_ils!=null&&act.length<=1){
       const m=Math.round(b.monthly_ils), j={"Content-Type":"application/json"};
@@ -3481,7 +3535,7 @@ async function saveDialsSheet(btn){
   put("target_yield_pct",parseFloat($("rd_yld").value),p.target_yield_pct);
   if(!Object.keys(b).length){closeSheet();return;}
   btn.disabled=true; btn.textContent="Saving…";
-  try{const r=await fetch("/api/v1/plan",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)});
+  try{const r=await planFetch("/api/v1/plan",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)});
     if(!r.ok){const j=await r.json().catch(()=>({}));throw new Error((j.detail&&JSON.stringify(j.detail))||("Save failed ("+r.status+")"));}
     // The flavor does not feed the goal solve; only re-solve when something that does changed.
     if(Object.keys(b).some(k=>k!=="preferred_depth")){
@@ -3534,7 +3588,7 @@ async function saveThresholdsSheet(btn){
   if(Object.keys(out).length) body.thresholds=out;
   if(!Object.keys(body).length){closeSheet();return;}
   btn.disabled=true; btn.textContent="Saving…";
-  try{const r=await fetch("/api/v1/plan",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  try{const r=await planFetch("/api/v1/plan",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
     if(!r.ok){const j=await r.json().catch(()=>({}));throw new Error(j.detail||("Save failed ("+r.status+")"));}
     // the goal-odds gain and the guard's dials change what the retune offers (PR 121)
     if(["material_odds_pts","guard_levels","guard_fractions_tried","guard_rearm_gaps_tried","guard_sell_fraction_pct","guard_rearm_gap_pts"].some(k=>k in out)){btn.textContent="Re-solving your goal… (~1 min)";await fetch("/api/v1/plan/frontier/refresh",{method:"POST"});}
@@ -3924,7 +3978,7 @@ async function clearCore(){
 async function clearCoreConfirm(){
   const o=$("stratOut"); o.innerHTML="Clearing…";
   try{
-    const resp=await fetch("/api/v1/plan/core",{method:"DELETE"});
+    const resp=await planFetch("/api/v1/plan/core",{method:"DELETE"});
     if(resp.status===401){location.href="/login";return;}
     const r=await resp.json();
     if(!resp.ok||!r.ok){o.innerHTML=`<span class="bad">Couldn't clear: ${r.error||resp.status}</span>`;return;}
@@ -3979,7 +4033,7 @@ async function swapRetired(id,to,toName){
   const o=$("stratOut"); o.style.display="block"; o.innerHTML="Moving the sleeve…";
   o.scrollIntoView({behavior:"smooth",block:"center"});
   try{
-    const resp=await fetch(`/api/v1/plan/sleeves/${id}/swap?to=${encodeURIComponent(to)}`,{method:"POST"});
+    const resp=await planFetch(`/api/v1/plan/sleeves/${id}/swap?to=${encodeURIComponent(to)}`,{method:"POST"});
     if(resp.status===401){location.href="/login";return;}
     const r=await resp.json();
     if(!resp.ok||!r.ok){o.innerHTML=`<span class="bad">Couldn't move it: ${r.reason||r.error||resp.status}</span>`;return;}
@@ -3992,7 +4046,7 @@ async function swapRetired(id,to,toName){
 async function removeSleeveConfirm(id,name){
   const o=$("stratOut"); o.innerHTML="Removing the sleeve…";
   try{
-    const resp=await fetch(`/api/v1/plan/sleeves/${id}`,{method:"DELETE"});
+    const resp=await planFetch(`/api/v1/plan/sleeves/${id}`,{method:"DELETE"});
     if(resp.status===401){location.href="/login";return;}
     const r=await resp.json();
     if(!resp.ok||!r.ok){o.innerHTML=`<span class="bad">Couldn't remove: ${r.error||resp.status}</span>`;return;}
@@ -4214,7 +4268,7 @@ async function previewStrat(id,name){
 }
 async function applyStrat(id){
   const o=$("stratOut"); o.style.display="block"; o.innerHTML="Applying…"; o.scrollIntoView({behavior:"smooth",block:"center"});
-  try{const resp=await fetch(`/api/v1/strategies/${id}/apply${sleeveQS(id)}`,{method:"POST"});
+  try{const resp=await planFetch(`/api/v1/strategies/${id}/apply${sleeveQS(id)}`,{method:"POST"});
     if(resp.status===401){location.href="/login";return;}
     const r=await resp.json();
     if(!resp.ok||!r.ok){

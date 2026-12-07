@@ -97,7 +97,13 @@ def _ticket_open_always():
     # database accumulates decisions across tests.
     for n, v in zip(names, (168, 0, 0.0, 10**9)):
         setattr(trade_ticket, n, v)
+    # PR 179.1: no 30-day minimum between plan changes -- many tests change the
+    # plan twice. `test_pr179_1_plan_versions.py` sets it back explicitly.
+    from app.services import plan_versions
+    saved_days = plan_versions.MIN_DAYS
+    plan_versions.MIN_DAYS = 0
     yield
+    plan_versions.MIN_DAYS = saved_days
     for n, v in saved.items():
         setattr(trade_ticket, n, v)
 
