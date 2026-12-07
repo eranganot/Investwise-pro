@@ -69,7 +69,13 @@ its three keys rather than the whole dict.
 Gate: full suite on local Postgres 16 (Python 3.13), four shards: 3,235 passed, 1 failed -- the known
 Python-3.13-only `test_the_two_cards_are_gone_from_the_source` (CI runs 3.12). ruff 0.15.22 clean.
 
-**Smoke.** `scripts/smoke/smoke-pr180-1-worst-fall-and-spy.ps1` (read-only). Pending.
+**Smoke.** `scripts/smoke/smoke-pr180-1-worst-fall-and-spy.ps1` (read-only). **Production `b577056`: PASS 9/0/1**
+(Mon 2026-12-07 ~21:30 Israel). The stored verdict predated the build (it was current, so no automatic re-solve), so
+one `POST /plan/frontier/refresh` was run -- the "Re-solve now" action; it reads the book and stores a verdict,
+trades nothing. Then: goal chance 9.2% (rules as armed; 10.4% without), unchanged; **worst fall at the bar 38.5%
+(typical path 35.9%) against SPY's 18.7%; the book ends ahead of SPY in 61.1% of paths**; SPY at the bar 6.2%/yr.
+SKIP: the book review's options are solved nightly (04:10 UTC); tomorrow's run carries the numbers.
+**Read for PR 180.2:** at the bar the book's worst fall is about twice the 20% budget the owner approved.
 
 ## PR 179.2 -- A big move in steps, the switch not budget-blocked, stop widths with the plan or monthly (D161)
 
