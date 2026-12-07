@@ -102,7 +102,13 @@ def _ticket_open_always():
     from app.services import plan_versions
     saved_days = plan_versions.MIN_DAYS
     plan_versions.MIN_DAYS = 0
+    # PR 179.2: realigns in one step and no stop-width cadence -- the realign tests pin
+    # the whole move; `test_pr179_2_transition_and_stops.py` turns both back on.
+    import app.services.recommendations as _rec
+    saved_step, saved_stops = _rec.REALIGN_STEP_PCT, trade_ticket.STOP_RETUNE_DAYS
+    _rec.REALIGN_STEP_PCT, trade_ticket.STOP_RETUNE_DAYS = 0.0, 0
     yield
+    _rec.REALIGN_STEP_PCT, trade_ticket.STOP_RETUNE_DAYS = saved_step, saved_stops
     plan_versions.MIN_DAYS = saved_days
     for n, v in saved.items():
         setattr(trade_ticket, n, v)

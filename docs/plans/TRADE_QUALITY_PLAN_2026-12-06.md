@@ -4,7 +4,8 @@
 (tax offset D156, decision journal D157), PR 177 (weekly ticket + cooldown, D158), PR 177b (one Accept for the
 ticket; true netting deferred until the journal shows it matters), PR 178 (cost line, turnover budget, family
 track record in place of the 2x-cost test, bands at the tuner's width; D159), PR 179.0-179.1 (plan versions on every path, one change a month with a logged
-override, switching cost and record on plan cards; D160). Next: PR 179.2.
+override, switching cost and record on plan cards; D160), PR 179.2 (realign in 20% steps, the switch exempt from
+the budget, stop widths with the plan or monthly; D161). Next: PR 180.
 Review doc (charts, evidence): https://claude.ai/artifact/8HQP6nWgnmgPURhbBWK2Qj
 How to work (gate, smokes, shipping): `EXECUTION_PLAN_2026-10-23_after-review.md` §0-§1, unchanged.
 Each PR is live and its smoke PASS before the next starts.

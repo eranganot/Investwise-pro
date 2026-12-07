@@ -52,6 +52,29 @@ PROTECTIVE = frozenset({"stop_loss", "trailing_stop", "profit_protect", "trend_b
                         "drawdown_guard"})
 # The kinds that change a holding. Everything else (rules, settings, plan fields)
 # changes no holding, so it is never held.
+STOP_RETUNE_DAYS = 30     # PR 179.2 (D161): stop widths change with the plan, or monthly
+STOP_WIDTH_KINDS = frozenset({"protection_plan", "frontier_rules"})
+# PR 179.2: the trades a plan change mandates -- exempt from the turnover budget for the
+# 30 days after a real version (the reshape window), when they are the switch itself.
+TRANSITION_KINDS = frozenset({"core_to_basket", "rebalance_to_objective", "set_objective_and_rebalance",
+                              "fund_sleeve", "fund_plan", "sleeve_fund"})
+
+
+def changes_stop_widths(card: dict) -> bool:
+    """PURE. Does this card widen, narrow, pause or remove an existing stop -- and add none?
+    A card that adds a missing stop is protection first and is never held."""
+    ap = card.get("apply") if isinstance(card.get("apply"), dict) else {}
+    kind = ap.get("kind")
+    if kind not in STOP_WIDTH_KINDS:
+        return False
+    if kind == "protection_plan":
+        if ap.get("create"):
+            return False
+        return bool(ap.get("edit") or ap.get("delete"))
+    return bool(ap.get("pause_rule_ids") or ap.get("widen") or ap.get("rules") or ap.get("changes")
+                or ap.get("guard"))
+
+
 TRADING_KINDS = frozenset({
     "trim", "sell_losers", "sell_position", "fee_swap", "rebalance_to_objective",
     "set_objective_and_rebalance", "buy_funded", "redeploy_cash", "fund_sleeve", "fund_plan",
@@ -201,7 +224,7 @@ def gate(cards: list[dict], *, now: datetime, decisions: list[dict],
          nav: float = 0.0, quarter_turnover_ils: float = 0.0, budget_x: float | None = None,
          family_records: dict | None = None, min_scored: int | None = None,
          year_gain_ils: float = 0.0, cgt_rate: float = 0.25,
-         reshape: dict | None = None) -> dict:
+         reshape: dict | None = None, stops: dict | None = None) -> dict:
     """PURE. Split Today's cards into the ones shown now and the ones held.
 
     `decisions`: recent routine decisions as {"card_id", "decided_on" (date), "family",
@@ -209,6 +232,8 @@ def gate(cards: list[dict], *, now: datetime, decisions: list[dict],
     {"shown": [...], "held": [...], "window": {...}}; a held card carries
     `ticket_hold = {"reason", "why", "until"}` and every trading card its `tier`.
     `reshape`: `plan_versions.cooldown` -- inside it a plan-change card waits (PR 179.1).
+    `stops`: {"last_change_at", "plan_changed_since", "min_days"} -- a card that changes stop
+    widths waits for a plan change or `min_days` since a card last changed one (PR 179.2).
     """
     cooldown_days = int(COOLDOWN_TRADING_DAYS if cooldown_days is None else cooldown_days)
     budget_x = float(TURNOVER_BUDGET_X if budget_x is None else budget_x)
@@ -243,6 +268,12 @@ def gate(cards: list[dict], *, now: datetime, decisions: list[dict],
                 "until": reshape.get("next_at")}
             held.append(c)
             continue
+        if stops and changes_stop_widths(c):
+            hold = _stop_hold(stops, now)
+            if hold:
+                c["ticket_hold"] = hold
+                held.append(c)
+                continue
         if tier == "none":
             shown.append(c)
             continue
@@ -264,7 +295,9 @@ def gate(cards: list[dict], *, now: datetime, decisions: list[dict],
                             f"scored 20 trading days on, lost {abs(float(rec['after_tax_ils'])):,.0f} ILS after tax "
                             f"against not making them. Accept it here if you still want it."),
                     "until": None, "family": fam}
-        if hold is None and over_budget and not plan_card:
+        transition = bool(reshape and reshape.get("active")
+                          and str(ap.get("kind") or "") in TRANSITION_KINDS)
+        if hold is None and over_budget and not plan_card and not transition:
             # A plan change has its own limit (one a month); the budget is for routine trading.
             q_end = _quarter_end(now)
             hold = {"reason": "budget",
@@ -308,6 +341,26 @@ def gate(cards: list[dict], *, now: datetime, decisions: list[dict],
             "budget": {"quarter_turnover_ils": round(float(quarter_turnover_ils or 0.0), 2),
                        "budget_ils": round(budget_x * float(nav or 0.0), 2) if budget_x > 0 else None,
                        "over": over_budget}}
+
+
+def _stop_hold(stops: dict, now: datetime) -> dict | None:
+    """PURE. The hold on a stop-width card, or None when it may run now."""
+    days = int(stops.get("min_days") if stops.get("min_days") is not None else STOP_RETUNE_DAYS)
+    last = stops.get("last_change_at")
+    if days <= 0 or not last or stops.get("plan_changed_since"):
+        return None
+    if isinstance(last, str):
+        last = datetime.fromisoformat(last)
+    if last.tzinfo is None:
+        last = last.replace(tzinfo=timezone.utc)
+    nxt = last + timedelta(days=days)
+    if now >= nxt:
+        return None
+    return {"reason": "stop_cadence",
+            "why": (f"A card last changed a stop's width on {last.astimezone(TZ).date().isoformat()}. "
+                    f"Stop widths change with your plan or once every {days} days, so a stop is not "
+                    f"re-set every week. Accept it here if you want it now."),
+            "until": nxt.isoformat()}
 
 
 def _quarter_start(now: datetime) -> date:
@@ -377,7 +430,8 @@ async def apply_gate(session, user, cards: list[dict], *, now: datetime | None =
         from app.services import plan_versions
         await plan_versions.observe(session, user)
         reshape = await plan_versions.annotate(session, user, cards)
-        return gate(cards, now=now, decisions=decisions, reshape=reshape,
+        stops = await stop_changes(session, user) if any(changes_stop_widths(c) for c in cards) else None
+        return gate(cards, now=now, decisions=decisions, reshape=reshape, stops=stops,
                     weekday=int(_setting("ticket_weekday", TICKET_WEEKDAY)),
                     hour=int(_setting("ticket_hour", TICKET_HOUR)),
                     open_hours=float(_setting("ticket_open_hours", TICKET_OPEN_HOURS)),
@@ -390,6 +444,32 @@ async def apply_gate(session, user, cards: list[dict], *, now: datetime | None =
                     cgt_rate=float(get_settings().cgt_rate))
     except Exception as exc:  # noqa: BLE001 -- a gate failure must not hide cards
         return {"shown": cards, "held": [], "window": None, "error": str(exc)}
+
+
+async def stop_changes(session, user) -> dict:
+    """When a CARD last changed a stop's width (edited or removed one; the rule history
+    marks these `by: card`), and whether the plan changed after it."""
+    from sqlalchemy import select
+
+    from app.models.tables import PlanVersion, RuleEvent
+    evs = (await session.execute(select(RuleEvent).where(
+        RuleEvent.subject == getattr(user, "email", None),
+        RuleEvent.outcome.in_(("edited", "deleted"))))).scalars().all()
+    times = [e.outcome_at or e.created_at for e in evs
+             if isinstance(e.action, dict) and e.action.get("by") == "card"
+             and str(e.rule_type or "") in PROTECTIVE and (e.outcome_at or e.created_at)]
+    last = max(times) if times else None
+    changed = False
+    if last is not None:
+        if last.tzinfo is None:
+            last = last.replace(tzinfo=timezone.utc)
+        vs = (await session.execute(select(PlanVersion).where(
+            PlanVersion.subject == getattr(user, "email", None),
+            PlanVersion.source != "baseline"))).scalars().all()
+        changed = any((v.created_at if v.created_at.tzinfo else v.created_at.replace(tzinfo=timezone.utc)) > last
+                      for v in vs)
+    return {"last_change_at": last.isoformat() if last else None, "plan_changed_since": changed,
+            "min_days": int(_setting("stop_retune_days", STOP_RETUNE_DAYS))}
 
 
 # ------------------------------------------------------------------ PR 177b

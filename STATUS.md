@@ -1,6 +1,6 @@
 # InvestWise Pro — Status
 
-_Last updated: 2026-12-07 by Claude (PR 179.1: plan versions on every path, one change a month, switching cost, D160; PR 179.0: plan_versions migration alone, D160; PR 178: what a trade costs, a quarterly turnover budget, the family track record, bands at the tuner's width, D159; PR 177b: one Accept for the weekly ticket; PR 177: urgent now, routine on a weekly ticket, D158; PR 176.3: one accept, one rebuilt decision; PR 176.2: the decision journal and "Did it work?", D157; PR 176.1: losses offset gains in the tax year, D156; PR 176.0: migration 0031 alone; PR 175: the account chart's SPY line is in shekels, D154; the trade-quality plan, D155). Last product PR: **177b**. **Active plan:** [`docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md`](docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md) (PR 175-180; next PR 176). How to work: [`docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md`](docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md) §0-§1. Sleeve plan [`docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md`](docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md): **complete** (PR 131-136b); follow-ups in BACKLOG P14-P19, O6, V3, C15-C17. 2026-10-22 review: PR 139-148 plan in the review doc. Gate until GitHub Actions minutes reset on 2026-11-01: full suite on local SQLite and local Postgres (Python 3.12), ruff on app and tests, and the PR's smoke against a locally served build; then the same smoke on production after deploy._
+_Last updated: 2026-12-07 by Claude (PR 179.2: realign in steps, the switch not budget-blocked, stop widths monthly, D161; PR 179.1: plan versions on every path, one change a month, switching cost, D160; PR 179.0: plan_versions migration alone, D160; PR 178: what a trade costs, a quarterly turnover budget, the family track record, bands at the tuner's width, D159; PR 177b: one Accept for the weekly ticket; PR 177: urgent now, routine on a weekly ticket, D158; PR 176.3: one accept, one rebuilt decision; PR 176.2: the decision journal and "Did it work?", D157; PR 176.1: losses offset gains in the tax year, D156; PR 176.0: migration 0031 alone; PR 175: the account chart's SPY line is in shekels, D154; the trade-quality plan, D155). Last product PR: **177b**. **Active plan:** [`docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md`](docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md) (PR 175-180; next PR 176). How to work: [`docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md`](docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md) §0-§1. Sleeve plan [`docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md`](docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md): **complete** (PR 131-136b); follow-ups in BACKLOG P14-P19, O6, V3, C15-C17. 2026-10-22 review: PR 139-148 plan in the review doc. Gate until GitHub Actions minutes reset on 2026-11-01: full suite on local SQLite and local Postgres (Python 3.12), ruff on app and tests, and the PR's smoke against a locally served build; then the same smoke on production after deploy._
 
 **What this file is:** the changelog. Newest first, one `## PR NN — …` entry per shipped PR, covering what changed, why,
 how it was verified (tests, smoke result with SHA, QA), and what is still broken on purpose. Add an entry every time you ship.
@@ -37,6 +37,42 @@ how it was verified (tests, smoke result with SHA, QA), and what is still broken
   - Rotate the GitHub PAT and the Railway token.
 
 ---
+
+## PR 179.2 -- A big move in steps, the switch not budget-blocked, stop widths with the plan or monthly (D161)
+
+**Owner, 2026-12-07:** "continue to 179.2". Completes PR 179 of the trade-quality plan.
+
+**Realign in steps.** A core realign card moves at most 20% of the book per ticket (setting `realign_step_pct`; 0 = all
+at once). `core_realign.cap_step` scales every leg by the same fraction -- same direction, part of the distance -- and
+a full exit becomes a partial sale; the card's headline amount is the step and its impact line says "part of a X
+move, capped at Y a ticket; the rest comes in a later ticket" (`meta.plan.step`). The card and its Accept both run
+`_core_plan(step=True)`, so the screen and the trade agree; `plan_health` still measures the whole gap. The same
+card rests 10 trading days after an Accept (PR 177), which is what spreads a switch over tickets.
+
+**The switch is not budget-blocked.** For 30 days after a real plan version (the reshape window, PR 179.1), realign
+and sleeve-funding cards (core_to_basket, rebalance_to_objective, set_objective_and_rebalance, fund_sleeve,
+fund_plan, sleeve_fund) are exempt from the quarterly turnover budget -- they are the trades the change mandates.
+Today the quarter is over budget and no version is newer than the baseline, so nothing changes yet.
+
+**Stop widths change with the plan or monthly.** "One exit per holding" (protection_plan) and "Retune your
+protection" (frontier_rules) cards that edit, pause or remove stops wait `stop_retune_days` (30) after a card last
+changed a stop's width -- read from the rule history, events marked `by: card` (`trade_ticket.stop_changes`) --
+unless a plan version came after it. A card that adds a missing stop is never held (protection first); a width you
+set yourself does not count. Production 2026-12-07: 59 card-made width changes in 90 days, the last 2026-12-05, so the
+"One exit per holding" card now on Today (SMH 27.5% -> 55.6%, a paused rule) will wait until about 2027-01-04.
+
+**Tests.** `test_pr179_2_transition_and_stops.py` (8): a 1,000 move capped at 400 (every leg x0.4, the full exit
+partial, totals scaled); a small move untouched and 0 = off; end to end, the realign card and its Accept move the
+same capped 20% and the off-basket names are only part-sold; after a plan change the realign is not budget-held,
+without one it is; a re-set-only card waits with its date, a card that adds a stop does not; a plan change, a month,
+no history or 0 days each let it run; the last width change is read from the card's own events (a pause by you is
+not one) and a later version lifts it. Changed on purpose: the settings count (43 -> 45); the source guard in
+`test_the_core_card_acts.py` now reads `step=True` on both calls. The suite runs with the step and the stop cadence
+off (`conftest`).
+Gate: full suite on local Postgres 16 (Python 3.13), four shards: 3,227 passed, 1 failed -- the known
+Python-3.13-only `test_the_two_cards_are_gone_from_the_source` (CI runs 3.12). ruff 0.15.22 clean.
+
+**Smoke.** `scripts/smoke/smoke-pr179-2-transition-and-stops.ps1` (read-only). Pending.
 
 ## PR 179.1 -- Every version of the plan, one change a month, and what a switch costs (D160)
 

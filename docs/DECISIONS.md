@@ -224,6 +224,17 @@
   must fail on HEAD. Validate the instrument before believing the number.
 - **D36 · 2026-10-07 (PR 104c.1) · `conftest.py` fails the run on any unregistered skip; caches have TTL settings tests can zero.**
 - **D37 · 2026-10-05 (PR 94) · CI cancels duplicate runs for the same SHA.**
+- **D161 · 2026-12-07 (PR 179.2) · A big move goes in steps; a plan switch is not budget-blocked; stop widths change
+  with the plan or monthly.** A core realign moves at most 20% of the book per ticket (`realign_step_pct`): every leg
+  is scaled by the same fraction (`core_realign.cap_step`), a full exit becomes a partial sale, and the card says the
+  rest comes in a later ticket; the card and its Accept share `_core_plan(step=True)`, while `plan_health` measures
+  the whole gap. The 10-trading-day rest on the same card (PR 177) spaces the steps -- the plan's "over two tickets
+  past 20% turnover", generalised. For the 30 days after a real plan version, realign and sleeve-funding cards are
+  exempt from the turnover budget (they are the switch the plan mandates). A card that edits or removes stops
+  ("One exit per holding", "Retune your protection") waits `stop_retune_days` (30) after a card last changed a
+  stop's width (rule events marked `by: card`), unless the plan changed since; a card that ADDS a missing stop is
+  never held, and a stop you set yourself does not count. Measured 2026-12-07: 59 card-made stop-width changes in 90
+  days, the last on 12-05. → PR 179.2
 - **D160 · 2026-12-07 (PR 179) · A plan version is a change to the plan's intent, recorded by the path that made it.**
   Intent = the core, the sleeves and their sizes, the objective, the cash target, the leveraged ceiling and the
   commodities carve-out: what `book_target` composes the target from by choice. NOT a version: a sleeve's own signal

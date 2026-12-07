@@ -271,3 +271,40 @@ def describe(plan: dict) -> list[str]:
         out.append(f"About ₪{round(plan['shortfall_ils']):,} would still be unfunded — "
                    f"that needs new money, and this will say so again next time")
     return out
+
+
+def cap_step(plan: dict, max_ils: float) -> dict:
+    """PURE. PR 179.2 (D161): one ticket moves at most `max_ils` of the book.
+
+    A realign whose sells + sleeve trim + buys exceed it is scaled down, every leg by
+    the same fraction, so it moves the same way, part of the distance. A full exit
+    becomes a partial sale. The card and its Accept both call this through
+    `_core_plan(step=True)`, so the screen and the trade agree; the card's 10-trading-
+    day rest (PR 177) puts the rest in a later ticket. 2026-10-23..12-01: realigns
+    moved up to ~54x the book in a quarter, a plan switch in one tap."""
+    if not plan or not plan.get("legs") or max_ils <= 0:
+        return plan
+    total = (float(plan.get("sells_ils") or 0.0) + float(plan.get("sleeve_trim_ils") or 0.0)
+             + float(plan.get("buys_ils") or 0.0))
+    if total <= max_ils + 0.01:
+        return plan
+    f = max_ils / total
+    out = dict(plan)
+    legs = []
+    for leg in plan["legs"]:
+        x = dict(leg)
+        x["ils"] = _round2(float(leg.get("ils") or 0.0) * f)
+        if "tax_ils" in x:
+            x["tax_ils"] = _round2(float(x["tax_ils"] or 0.0) * f)
+        if x.get("full_exit"):
+            x["full_exit"] = False
+            x["why"] = f"{x.get('why') or ''} (part of it this ticket)".strip()
+        legs.append(x)
+    out["legs"] = legs
+    for k in ("sells_ils", "sleeve_trim_ils", "cash_used_ils", "buys_ils", "tax_ils", "to_cash_ils"):
+        if plan.get(k) is not None:
+            out[k] = _round2(float(plan[k]) * f)
+    out["step"] = {"fraction": round(f, 4), "this_ticket_ils": _round2(max_ils),
+                   "whole_move_ils": _round2(total), "left_ils": _round2(total - max_ils)}
+    return out
+

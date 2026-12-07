@@ -140,6 +140,16 @@ SPEC: dict[str, tuple[str, str, float, float]] = {
                          "the last one, so each version has time to show whether it works. You can override it "
                          "(it is recorded). 0 = no minimum.",
                          0.0, 365.0),
+    # PR 179.2 (D161).
+    "realign_step_pct": ("Largest realign per ticket (% of the book)",
+                         "A realign that would move more than this share of the book is done in steps: this much "
+                         "in one ticket, the rest in a later one. 0 = all at once.",
+                         0.0, 100.0),
+    "stop_retune_days": ("Days between stop-width changes",
+                         "The 'One exit per holding' and 'Retune your protection' cards change a stop's width only "
+                         "after your plan changes or once this many days have passed since a card last changed one. "
+                         "A card that adds a missing stop is never held. 0 = no minimum.",
+                         0.0, 365.0),
 }
 
 # List settings: one to four values, each inside the bounds.
@@ -148,7 +158,7 @@ LISTS = {"guard_levels", "guard_fractions_tried", "guard_rearm_gaps_tried"}
 # Whole-number settings: stored and returned as int.
 _INTEGER = {"ideas_shown", "max_idea_cards", "ignore_mute_days", "done_mute_days", "commodity_buys_core_only",
             "ticket_weekday", "ticket_hour", "cooldown_trading_days", "track_record_min_scored",
-            "reshape_min_days"}
+            "reshape_min_days", "stop_retune_days"}
 
 
 def defaults(plan=None) -> dict:
@@ -181,6 +191,8 @@ def defaults(plan=None) -> dict:
             "turnover_budget_x": tt.TURNOVER_BUDGET_X,
             "track_record_min_scored": tt.TRACK_RECORD_MIN_SCORED,
             "reshape_min_days": _pv.MIN_DAYS,
+            "realign_step_pct": rec.REALIGN_STEP_PCT,
+            "stop_retune_days": tt.STOP_RETUNE_DAYS,
             "rearm_after_days": REARM_AFTER_DAYS,
             "concentration_cap_pct": round(_row["concentration_cap"] * 100.0, 2),
             "sleeve_drift_band_pts": rec.SLEEVE_DRIFT_BAND_PCT,
