@@ -72,7 +72,14 @@ budget off and the track record out of reach (`conftest._ticket_open_always`). C
 Gate: full suite on local Postgres 16 (Python 3.13) in four shards: 3,208 passed, 1 failed -- the Python-3.13-only
 `test_the_two_cards_are_gone_from_the_source` (fails on HEAD too; CI runs 3.12). ruff 0.15.22 (the pinned one) clean.
 
-**Smoke.** `scripts/smoke/smoke-pr178-cost-and-budget.ps1` (read-only GETs): pending.
+**Smoke.** `scripts/smoke/smoke-pr178-cost-and-budget.ps1`. **Production `db15a35`: PASS 9/0/3** (Mon 2026-12-07 08:30
+Israel; CI green): build and schema; `ticket.budget` serves -- routine turnover this quarter 641,723 ILS against a
+75,997 ILS budget (4x the book), so **over: every routine card waits until 2027-01-01**; settings defaults 4 / 10 on
+/plan; no tune card for an offered band; nothing degraded, scorecard 192 decisions, SPY in shekels. SKIP x3: the ticket
+is open (closes Tue 00:00) but Today has no routine trading card, so there is no cost line or held card to read, and
+no band is being offered. The budget counts the quarter's trades from before this PR existed (owner to decide).
+**Found by the smoke run, not caused by this PR:** the SMH 27.5% trailing stop is switched off again -- "Paused by you"
+at 2026-12-06 18:25 UTC through `/rules/{id}/toggle` (its 10th such pause since 11-11); caller not provable from here.
 
 ## PR 177b -- The open weekly ticket is accepted in one action
 
