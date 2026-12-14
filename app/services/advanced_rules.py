@@ -268,9 +268,12 @@ def execution_plan(rule, pos: dict) -> dict | None:
 # Context: what the pure half reads
 # --------------------------------------------------------------------------- #
 def drawdown_from(points: list[dict], flows: list[dict], nav_now: float | None,
-                  traded=None) -> dict | None:
+                  traded=None, since: str | None = None) -> dict | None:
     """Flow-adjusted drawdown from the daily snapshots (`time_weighted`), with
-    today's live NAV appended as one more step when it is given."""
+    today's live NAV appended as one more step when it is given.
+
+    PR 180.2 (D163): `since` (ISO date) -- the high is looked for only from that day on,
+    the drawdown budget's start; the whole history still chains the index."""
     from app.services.nav_history import time_weighted
     pts = list(points or [])
     if nav_now and pts:
@@ -296,13 +299,14 @@ def drawdown_from(points: list[dict], flows: list[dict], nav_now: float | None,
     if len(pairs) < 2:
         return None
     idx = [1.0 + p / 100.0 for _d, p in pairs]
-    peak_i = max(range(len(idx)), key=lambda i: idx[i])
+    window = [i for i, (d, _p) in enumerate(pairs) if since is None or d >= since] or [len(idx) - 1]
+    peak_i = max(window, key=lambda i: idx[i])
     dd = max(0.0, (1.0 - idx[-1] / idx[peak_i]) * 100.0)
     return {"dd_pct": round(dd, 2), "peak_on": pairs[peak_i][0], "points": len(idx),
-            "unmeasured_days": len(tw.get("unmeasured_days") or [])}
+            "unmeasured_days": len(tw.get("unmeasured_days") or []), "since": since}
 
 
-async def book_drawdown(session, user, nav_now: float | None = None) -> dict | None:
+async def book_drawdown(session, user, nav_now: float | None = None, *, since: str | None = None) -> dict | None:
     from sqlalchemy import select
 
     from app.models.tables import NavSnapshot
@@ -320,7 +324,7 @@ async def book_drawdown(session, user, nav_now: float | None = None) -> dict | N
     def traded(after: str, upto: str) -> bool:
         # Half-open, matching `nav_history.series_for` and `net_flow_between`.
         return any(after < d <= upto for d in _traded)
-    return drawdown_from(points, flows, nav_now, traded=traded)
+    return drawdown_from(points, flows, nav_now, traded=traded, since=since)
 
 
 async def augment(session, user, idx: dict, nav: float, rules) -> dict:
@@ -353,7 +357,10 @@ async def augment(session, user, idx: dict, nav: float, rules) -> dict:
             logger.warning("trend measurements unavailable", exc_info=True)
     if "drawdown_guard" in types:
         try:
-            book = await book_drawdown(session, user, nav_now=nav)
+            # PR 180.2 (D163): measured from the drawdown budget's start, not the all-time high.
+            from app.services import drawdown_budget
+            book = await book_drawdown(session, user, nav_now=nav,
+                                       since=await drawdown_budget.since(session, user))
         except Exception:  # noqa: BLE001
             logger.warning("book drawdown unavailable", exc_info=True)
             book = None

@@ -1,6 +1,6 @@
 # InvestWise Pro — Status
 
-_Last updated: 2026-12-06 by Claude (PR 178: what a trade costs, a quarterly turnover budget, the family track record, bands at the tuner's width, D159; PR 177b: one Accept for the weekly ticket; PR 177: urgent now, routine on a weekly ticket, D158; PR 176.3: one accept, one rebuilt decision; PR 176.2: the decision journal and "Did it work?", D157; PR 176.1: losses offset gains in the tax year, D156; PR 176.0: migration 0031 alone; PR 175: the account chart's SPY line is in shekels, D154; the trade-quality plan, D155). Last product PR: **177b**. **Active plan:** [`docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md`](docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md) (PR 175-180; next PR 176). How to work: [`docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md`](docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md) §0-§1. Sleeve plan [`docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md`](docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md): **complete** (PR 131-136b); follow-ups in BACKLOG P14-P19, O6, V3, C15-C17. 2026-10-22 review: PR 139-148 plan in the review doc. Gate until GitHub Actions minutes reset on 2026-11-01: full suite on local SQLite and local Postgres (Python 3.12), ruff on app and tests, and the PR's smoke against a locally served build; then the same smoke on production after deploy._
+_Last updated: 2026-12-07 by Claude (PR 180.3: the drawdown budget is the optimiser's hard limit, D164 -- the trade-quality plan is complete; PR 180.2: drawdown budget from its start, the guard at 75%, D163; PR 180.1: worst fall and chance to beat SPY on every option, D162; PR 179.2: realign in steps, the switch not budget-blocked, stop widths monthly, D161; PR 179.1: plan versions on every path, one change a month, switching cost, D160; PR 179.0: plan_versions migration alone, D160; PR 178: what a trade costs, a quarterly turnover budget, the family track record, bands at the tuner's width, D159; PR 177b: one Accept for the weekly ticket; PR 177: urgent now, routine on a weekly ticket, D158; PR 176.3: one accept, one rebuilt decision; PR 176.2: the decision journal and "Did it work?", D157; PR 176.1: losses offset gains in the tax year, D156; PR 176.0: migration 0031 alone; PR 175: the account chart's SPY line is in shekels, D154; the trade-quality plan, D155). Last product PR: **177b**. **Active plan:** [`docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md`](docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md) (PR 175-180; next PR 176). How to work: [`docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md`](docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md) §0-§1. Sleeve plan [`docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md`](docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md): **complete** (PR 131-136b); follow-ups in BACKLOG P14-P19, O6, V3, C15-C17. 2026-10-22 review: PR 139-148 plan in the review doc. Gate until GitHub Actions minutes reset on 2026-11-01: full suite on local SQLite and local Postgres (Python 3.12), ruff on app and tests, and the PR's smoke against a locally served build; then the same smoke on production after deploy._
 
 **What this file is:** the changelog. Newest first, one `## PR NN — …` entry per shipped PR, covering what changed, why,
 how it was verified (tests, smoke result with SHA, QA), and what is still broken on purpose. Add an entry every time you ship.
@@ -31,6 +31,239 @@ how it was verified (tests, smoke result with SHA, QA), and what is still broken
   [`docs/archive/status/STATUS-PR88-to-PR136b.md`](docs/archive/status/STATUS-PR88-to-PR136b.md).
 
 ---
+
+## PR 180.3 -- The optimiser treats the drawdown budget as a hard limit and shows what breaking it buys (D164)
+
+**Owner, 2026-12-07:** "Hard limit, show the cost" (answered with 180.2's question), then "Continue". Completes PR 180 and
+the trade-quality plan (PR 175-180, D155).
+
+**What changes.**
+- The book reviewer judges every measured change against the 20% budget too (`_judge_budget`). With the book within
+  it, nothing that would break it is recommended. With the book over it -- production on 2026-12-07: worst fall 38.5%
+  at the bar -- a change that brings the book back within leads, whatever it costs the goal's chance (the budget wins,
+  D155); then one that cuts the worst fall by 2 points or more, smallest fall first; a change that deepens it is not
+  offered. "All core" becomes an option when it is a way back inside.
+- The review card: when the book is over, its title is "Your book's worst fall (X%) is over your 20% drawdown
+  budget", HIGH severity, the why says the budget comes first, and it names up to three changes the budget ruled out
+  with the goal chance each would add and its worst fall ("Not offered, because they break the budget: ...").
+- The goal model's resize card is not offered when it would leave the book over the budget and deeper than today.
+- Not yet: the core-switch card (its scores carry no worst fall) -- in BACKLOG with the 70% ceiling review.
+
+**Tests.** `test_pr180_3_the_budget_is_a_hard_limit.py` (7): inside the budget a breaking change is never offered;
+over it, back-inside before closer before goal-only, and deeper never; no budget or no fall leaves `_judge` alone;
+the review leads with the way back and lists what breaking it buys; inside, all-core is still only said; the card's
+title, severity and sentences; the resize gate. The suite runs with no budget (`conftest`, 180.2).
+Gate: full suite on local Postgres 16 (Python 3.13), four shards: 3,251 passed, 1 failed -- the known
+Python-3.13-only `test_the_two_cards_are_gone_from_the_source` (CI runs 3.12). ruff 0.15.22 clean.
+
+**Smoke.** `scripts/smoke/smoke-pr180-3-budget-is-a-hard-limit.ps1` (read-only). **Production `03951d4`: PASS 11/0/0**
+(Mon 2026-12-07 ~23:45 Israel), after one `POST /plan/optimizer/refresh` (stores scores; changes nothing in the book;
+121 s). The book as held (2x Gold 35, Quality Momentum 5 24, Semis 10): goal 9.1%, worst fall 34.6%, ahead of SPY in
+62.8% of paths, 7.6%/yr at the bar (SPY 6.6%, worst fall 18.5%). Over budget, so the card reads "Your book's worst
+fall (34.6%) is over your 20% drawdown budget" and ranks: all core (fall 14.0%, goal 0%, ahead of SPY 27.2%); QM5 24 +
+1x Gold Trend 10 (19.7%, 0%, 53.8%, 6.4%/yr); remove Semis (26.0%, 0.2%, 57.5%); remove QM5 (28.1%, 3.4%, 64.2%);
+remove 2x Gold (32.1%, 4.9%, 56.6%). Nothing was ruled out as deeper. Accepting none of them changes nothing.
+
+## PR 180.2 -- The drawdown budget beside the goal, from its start; the book's guard at 75% of it (D163)
+
+**Owner, 2026-12-07** (asked before building, because the book was 23.1% below its 2026-09-28 high -- past the whole
+20% budget -- so a guard at 15% would have fired an urgent "sell 25% of your most volatile holding" card at once):
+"From today's level" for where the budget is measured from; "Hard limit, show the cost" for the optimiser (180.3).
+
+**What ships.**
+- Setting `drawdown_budget_pct` (20; 0 = no budget), on the Card thresholds sheet.
+- `drawdown_budget.since`: the budget's start, written to `kv_settings` on its first read (Plan or Today), then
+  fixed. The book's drawdown guard measures its high only from that day (`drawdown_from(since=)`; the index is still
+  chained over the whole history). The rule's status says "the high since the budget began".
+- `drawdown_budget.sync_guard` (each Today build): the book's guard is held at 75% of the budget -- 15% -- created if
+  missing, moved if not, with a rule event `by: budget` ("Set by your drawdown budget: book guard 15% (was 25%)").
+  The protection tuner may not try a guard above it or "no guard"; a retune card measured before cannot lift it
+  (`OVER_DRAWDOWN_BUDGET`). When the book falls 15% from its high since the budget began, the existing CRITICAL
+  de-risk card fires (urgent: never held by the ticket).
+- Plan > goal: "worst fall up to X% (SPY Y%) · budget 20%" (amber when the book's worst fall at the bar is over the
+  budget) and "now Z% below the high since <date> · guard at 15%". `GET /plan` serves `drawdown_budget`. `sw.js` iw-v85.
+
+**Not in this PR:** the optimiser's hard limit (180.3); revisiting the 70% leveraged ceiling (after 180.3).
+
+**Tests.** `test_pr180_2_drawdown_budget.py` (8): 75% of the budget; the tuner's levels capped and never "no guard";
+the high from the start (21.5% from the old high reads 2.9% from the start's, 0 when nothing came after); the start
+written once and a 25% guard moved to 15% with its event, then left alone; a guard armed when there is none; no budget
+changes nothing; a retune cannot lift it; `/plan` shows it. The suite runs with no budget (`conftest`). Settings
+count 45 -> 46.
+Gate: full suite on local Postgres 16 (Python 3.13), four shards: 3,243 passed, 1 failed -- the known
+Python-3.13-only `test_the_two_cards_are_gone_from_the_source` (CI runs 3.12). ruff 0.15.22 clean.
+
+**Smoke.** `scripts/smoke/smoke-pr180-2-drawdown-budget.ps1`. **Production `a9e39ca`: FAIL 13/2/0** (Mon 2026-12-07
+~22:30 Israel): budget 20%, guard level 15% computed, start 2026-12-07, the book 0% below its high since then, no
+de-risk card, the guard's status reads the new high -- but the book's guard rule was still at **25%** and no rule
+event `by: budget` existed.
+**Root cause (proven by reproduction).** `GET /recommendations` commits only when `card_sightings.record` reports a
+newly sighted card (C34); otherwise the request ends and every flush made during the build is rolled back.
+`sync_guard` flushes. Production had sighted its one card earlier that day, so the smoke's build moved the guard and
+then lost the move. Reproduced: the same build with `record` returning 0 leaves the guard at 25.0; returning 7 (new
+sightings) moves it to 15.0.
+Ruled out: the budget being off (`/plan` served 20% and guard 15 from the same `budget_pct()`); `sync_guard` failing
+(it moves the guard whenever the request commits); the guard rule not found (its status already read the high since
+the budget began, so `augment` found it in that same request).
+**Blast radius:** PR 179.1's `plan_versions.observe` on Today had the same gap -- its safety net worked only through
+the Plan routes and `/plan/versions`, which commit (that is where production's baseline came from).
+Why silent: both writers never raise and log nothing on success, and the response is built either way.
+**Fix (PR 180.2b):** `apply_gate` commits right after `observe` / `sync_guard` when either wrote something (the
+session does not expire on commit, so the build reads on). Test: a Today build with no new sightings moves the guard
+to 15% and keeps the baseline version. Gate (180.2b): Postgres 16, 3,244 passed, 1 known Python-3.13-only failure.
+**Production `3bce976` (180.2b): PASS 15/0/0** -- one book guard, active, 15%, "0.0% below the peak (2026-12-07, the
+high since the budget began 2026-12-07)"; recorded "Set by your drawdown budget: book guard 15% (was 25%)"; no
+de-risk card; goal chance 9.2%; nothing degraded.
+
+## PR 180.1 -- Every option shows its worst fall and its chance to end ahead of SPY (D162)
+
+**Owner, 2026-12-07:** "you can continue to 180". PR 180 is split: 180.1 measures and shows (this), 180.2 makes the
+20% drawdown budget a goal setting, the optimiser's limit and the guard's trigger at 75% of it.
+
+**Found while mapping it (2026-12-07).** The simulator already measured each path's deepest fall
+(`paths.simulate` / `simulate_rules` -> `worst_drawdown`) but reported only "chance the book halves". SPY was already
+run through `paths.simulate` on its own ILS history with the same seed, but compared in aggregate only (the amount
+each reaches at the bar). Nothing counted "ahead of SPY" path by path.
+
+**What ships.**
+- `paths.falls`: `worst_fall_at_bar_pct` (the fall 7 in 10 paths stay within, the goal's bar) and
+  `worst_fall_median_pct`, in both `goal_stats` and `rules_stats`.
+- `paths.vs_benchmark`: `p_beat_benchmark_pct` (share of paths where the book ends with more than SPY) and
+  `median_lead_ils`, on aligned paths only -- None when the path counts differ.
+- `goal_solve`: SPY's series is built before the tails; the no-rules tail and the rules-on and rules-off runs each
+  get the count against SPY simulated with the same path count; the headline carries the worst fall, the count and
+  SPY's own worst fall (`benchmark_worst_fall_at_bar_pct`); the benchmark row its worst fall.
+- `score_books` rows and the book optimizer's rows (`_ROW_KEYS`) and the book-review card's options carry the three
+  numbers. Today: each book-review option shows "goal X% · worst fall up to Y% · ends ahead of SPY in Z% of paths";
+  Plan > goal shows two chips, "worst fall up to Y% (SPY W%)" and "ends ahead of SPY in Z% of paths". `sw.js` iw-v84.
+
+**Tests.** `test_pr180_1_worst_fall_and_spy.py` (8): the worst fall at the bar; **the alignment the count rests on**
+(a one-asset rules run with no rule acting reproduces the plain run's finals and falls exactly, 300 paths); the count
+(a tie is not a win; better every day = 100%; a drift-free coin flip lands between); deposits on both sides; the stats
+carry the falls; the rules run is preferred; the optimizer rows; and a real goal solve with SPY's series gives the
+headline its count and both falls, and none without SPY's series. Changed on purpose: the headline test compares
+its three keys rather than the whole dict.
+Gate: full suite on local Postgres 16 (Python 3.13), four shards: 3,235 passed, 1 failed -- the known
+Python-3.13-only `test_the_two_cards_are_gone_from_the_source` (CI runs 3.12). ruff 0.15.22 clean.
+
+**Smoke.** `scripts/smoke/smoke-pr180-1-worst-fall-and-spy.ps1` (read-only). **Production `b577056`: PASS 9/0/1**
+(Mon 2026-12-07 ~21:30 Israel). The stored verdict predated the build (it was current, so no automatic re-solve), so
+one `POST /plan/frontier/refresh` was run -- the "Re-solve now" action; it reads the book and stores a verdict,
+trades nothing. Then: goal chance 9.2% (rules as armed; 10.4% without), unchanged; **worst fall at the bar 38.5%
+(typical path 35.9%) against SPY's 18.7%; the book ends ahead of SPY in 61.1% of paths**; SPY at the bar 6.2%/yr.
+SKIP: the book review's options are solved nightly (04:10 UTC); tomorrow's run carries the numbers.
+**Read for PR 180.2:** at the bar the book's worst fall is about twice the 20% budget the owner approved.
+
+## PR 179.2 -- A big move in steps, the switch not budget-blocked, stop widths with the plan or monthly (D161)
+
+**Owner, 2026-12-07:** "continue to 179.2". Completes PR 179 of the trade-quality plan.
+
+**Realign in steps.** A core realign card moves at most 20% of the book per ticket (setting `realign_step_pct`; 0 = all
+at once). `core_realign.cap_step` scales every leg by the same fraction -- same direction, part of the distance -- and
+a full exit becomes a partial sale; the card's headline amount is the step and its impact line says "part of a X
+move, capped at Y a ticket; the rest comes in a later ticket" (`meta.plan.step`). The card and its Accept both run
+`_core_plan(step=True)`, so the screen and the trade agree; `plan_health` still measures the whole gap. The same
+card rests 10 trading days after an Accept (PR 177), which is what spreads a switch over tickets.
+
+**The switch is not budget-blocked.** For 30 days after a real plan version (the reshape window, PR 179.1), realign
+and sleeve-funding cards (core_to_basket, rebalance_to_objective, set_objective_and_rebalance, fund_sleeve,
+fund_plan, sleeve_fund) are exempt from the quarterly turnover budget -- they are the trades the change mandates.
+Today the quarter is over budget and no version is newer than the baseline, so nothing changes yet.
+
+**Stop widths change with the plan or monthly.** "One exit per holding" (protection_plan) and "Retune your
+protection" (frontier_rules) cards that edit, pause or remove stops wait `stop_retune_days` (30) after a card last
+changed a stop's width -- read from the rule history, events marked `by: card` (`trade_ticket.stop_changes`) --
+unless a plan version came after it. A card that adds a missing stop is never held (protection first); a width you
+set yourself does not count. Production 2026-12-07: 59 card-made width changes in 90 days, the last 2026-12-05, so the
+"One exit per holding" card now on Today (SMH 27.5% -> 55.6%, a paused rule) will wait until about 2027-01-04.
+
+**Tests.** `test_pr179_2_transition_and_stops.py` (8): a 1,000 move capped at 400 (every leg x0.4, the full exit
+partial, totals scaled); a small move untouched and 0 = off; end to end, the realign card and its Accept move the
+same capped 20% and the off-basket names are only part-sold; after a plan change the realign is not budget-held,
+without one it is; a re-set-only card waits with its date, a card that adds a stop does not; a plan change, a month,
+no history or 0 days each let it run; the last width change is read from the card's own events (a pause by you is
+not one) and a later version lifts it. Changed on purpose: the settings count (43 -> 45); the source guard in
+`test_the_core_card_acts.py` now reads `step=True` on both calls. The suite runs with the step and the stop cadence
+off (`conftest`).
+Gate: full suite on local Postgres 16 (Python 3.13), four shards: 3,227 passed, 1 failed -- the known
+Python-3.13-only `test_the_two_cards_are_gone_from_the_source` (CI runs 3.12). ruff 0.15.22 clean.
+
+**Smoke.** `scripts/smoke/smoke-pr179-2-transition-and-stops.ps1` (read-only). **Production `dcabd8c`: PASS 10/0/2**
+(Mon 2026-12-07 evening, Israel): settings 20 / 30 on the sheet; 59 card-made stop-width changes in the history, last
+2026-12-05, and `rec_protection_one_exit` (SMH 27.5% -> 55.6%) now waits until 2027-01-04 with reason stop_cadence;
+nothing degraded, 1 plan version, ticket and budget, scorecard 192, SPY in shekels. SKIP x2: no realign card on
+Today, and no plan change in 30 days for the transition rule to act on.
+
+## PR 179.1 -- Every version of the plan, one change a month, and what a switch costs (D160)
+
+**What a version is** (D160): a change to the plan's intent -- objective, core, sleeves and their sizes, cash target,
+leveraged ceiling, commodities carve-out (`plan_versions.intent_of`, fingerprinted). Not a version: a sleeve's own
+signal moving its target, stop widths (179.2), goal fields (target return, date) and card thresholds.
+
+**Recorded from every path that changes it** (the inventory, 2026-12-07: only the target solver kept any history):
+`PUT /plan` (when it names an intent field that differs), sleeve delete and swap, core set and clear, target apply and
+undo, `/strategies/{id}/apply`, and the plan cards (frontier_core, frontier_resize, sleeve_move,
+set_objective_and_rebalance, book_review, set_plan when it sets an intent field). A safety net, `observe`, runs on
+every Today build and on each plan route before it writes: a change no path reported is recorded as `observed`, and
+the first row of a book is the `baseline` (the plan as it was; it does not start the 30 days).
+`decisions.plan_version` now carries the same fingerprint, so a decision belongs to the version it was made under.
+
+**One change every 30 days** (setting `reshape_min_days`, 0 = off). The Plan routes answer 409 `RESHAPE_COOLDOWN`
+inside it; the app explains why and asks, and "Change anyway" sends `override=true`. A plan card waits on Today
+(reason `reshape`, with the date it is free); accepting it there is the override. Either way the version row says
+`override`. Plan cards are exempt from the turnover budget -- their limit is this one.
+
+**Before you accept a plan card** it shows the switching cost -- the trades from today's holdings to the new target:
+tax after this year's losses + 0.05% spread, the turnover as a share of the book, and how much the current plan
+would cost anyway -- and the current version's record: since when, the book against SPY in shekels, and the
+decisions made under it with their +20-day result. The what-if is computed, not written: a core switch keeps the
+core's share and changes its basket; a sleeve move scales or removes sleeves and the core takes up the difference
+(an estimate: holds and the leveraged ceiling are not re-applied).
+**Plan > Did it work? > Plan versions** lists every version with its record. `GET /api/v1/plan/versions`.
+
+**Not in this PR:** a switch spread over two tickets past 20% turnover, transition legs exempt from the budget, and
+stop widths only with a plan change or a monthly retune -- PR 179.2. Manual changes on the Plan tab are gated and
+recorded but show no switching cost before the tap (the realign card that follows carries PR 178's cost line).
+
+**Tests.** `test_pr179_1_plan_versions.py` (12): the fingerprint is the intent; a goal field is not a plan change;
+the 30 days (the baseline does not count, `observed` does); the record between two dates; the switching cost (tax
+inside this year's losses is 0); a core switch and a sleeve move as targets; a plan card waits and a routine card
+does not; the budget never holds a plan card; a second change via the route is 409 and the override is recorded
+(three rows: baseline, change, override); a change through the bare primitive is caught as `observed`; accepting a
+waiting plan card records the override. The suite runs with the minimum off (`conftest`). Changed on purpose: the
+settings count (42 -> 43). `sw.js` iw-v83.
+Gate: full suite on local Postgres 16 (Python 3.13), four shards: 3,220 passed, 1 failed -- the known
+Python-3.13-only `test_the_two_cards_are_gone_from_the_source` (CI runs 3.12). ruff 0.15.22 clean.
+
+**Smoke.** `scripts/smoke/smoke-pr179-1-plan-versions.ps1` (GETs; the first read records the baseline).
+**Production `c4fc711`: PASS 13/0/1** (Mon 2026-12-07 ~17:50 Israel): the baseline version was recorded at 15:41 UTC by
+the first Today build after the deploy -- Grow, the three sleeves (div_2x_gold_trend 35, r2_quality_momentum_5 24,
+btm_trend_soxl 10) matching /plan/sleeves -- so the first change is free and the 30 days start with it; the setting
+reads 30; nothing degraded, ticket and budget, scorecard 192, SPY in shekels. SKIP: no plan card on Today right now.
+
+## PR 179.0 -- Migration 0032: plan_versions, alone (D160)
+
+**Owner, 2026-12-07:** "if 177B and 178 are live in prod -> you can continue to the next item." Also answered the two
+questions PR 178's smoke raised: the SMH trailing stop was paused **by him, on purpose** ("I put it on hold and it's
+ok" -- not a fault; it stays off), and the turnover budget **keeps counting the whole quarter** (routine cards wait
+until 2027-01-01).
+
+**Why a table.** PR 179 records every version of the plan. What exists today records almost none of it, measured on
+production 2026-12-07: `plan_applications` holds the target solver's apply/undo only (21 rows, newest 2026-10-07),
+and `target_apply.last_accepted` reads its newest row *whatever the action*, so a version row there would break the
+target card's Undo. `decisions.plan_version` (PR 176.2) is a fingerprint of objective + sleeves, written only by an
+Accept that traded -- no decision since has one, and it cannot see the core. The ~7 reshapes of Oct 23..Dec 1 went
+through paths that write no history: `PUT /plan`, sleeve delete/swap, core set/clear, `/strategies/{id}/apply`, and
+the frontier_core / frontier_resize / sleeve_move / set_objective_and_rebalance / set_plan cards.
+
+**What ships.** `alembic/versions/0032_plan_versions.py` (guarded, add-only, like 0031) and the `PlanVersion` model:
+subject, fingerprint, source, intent (JSON), book (JSON), override, note. Read and written by nothing yet (D17).
+
+**Gate.** Full suite on local Postgres 16, four shards: 3,208 passed, 1 failed -- the known Python-3.13-only
+`test_the_two_cards_are_gone_from_the_source` (CI runs 3.12). ruff clean. **Smoke** `scripts/smoke/smoke-pr179-0-migration-0032.ps1`
+(read-only): schema 0032; NOT CHANGED: the plan, sleeves, Today (no degraded), the ticket block, the scorecard, the
+SPY line in shekels. **Production `3958d56`: PASS 8/0/0** (Mon 2026-12-07 ~15:45 Israel): schema
+0032_plan_versions; the plan (Grow), sleeves, Today (no degraded), ticket (open, budget over), scorecard (192), SPY in ILS.
 
 ## PR 178 -- What a trade costs, a quarterly turnover budget, and a card type's track record (D159)
 

@@ -700,5 +700,25 @@ class Decision(Base, PKMixin, TimestampMixin):
     scored_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class PlanVersion(Base, PKMixin, TimestampMixin):
+    """One version of the plan's intent (core, sleeves, objective, cash, limits).
+
+    The 2026-12-06 review counted ~7 reshapes in six weeks and VTI's target moving
+    nine times; nothing recorded them. A row is written whenever the intent's
+    `fingerprint` changes, by the path that changed it (`source`), with the
+    composed target at that moment (`book`) and whether it overrode the 30-day
+    minimum. Ships ALONE (D17, PR 179.0); the writer comes in PR 179.1.
+    """
+    __tablename__ = "plan_versions"
+
+    subject: Mapped[str] = mapped_column(String(255), index=True)   # user email
+    fingerprint: Mapped[str] = mapped_column(String(16), default="")
+    source: Mapped[str] = mapped_column(String(48), default="")
+    intent: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    book: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    override: Mapped[bool] = mapped_column(Boolean, default=False)
+    note: Mapped[str] = mapped_column(String(500), default="")
+
+
 # Deprecated alias (PR 116, L9): two helpers shared one name.
 money = db_money

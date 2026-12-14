@@ -1921,7 +1921,7 @@ async def build_recommendations(session: AsyncSession, user: User,
                 # FUNCTION -- `_rebalance_to` is the cautionary tale, where the
                 # card read one target, Accept applied another, and the screen
                 # said "sell 4,324" while the button sold 12,139.
-                _plan = await _core_plan(session, user, rows, nav, objective, btgt)
+                _plan = await _core_plan(session, user, rows, nav, objective, btgt, step=True)
                 if _plan and _plan.get("ok"):
                     from app.services.core_realign import describe as _describe
                     _steps = _describe(_plan)
@@ -1964,7 +1964,12 @@ async def build_recommendations(session: AsyncSession, user: User,
                                       f"cash — the basket does not need it."
                                       if _to_cash >= _REFIRE_FLOOR_ILS else "")
                                    + (f" About {_ils(_short)} would still be unfunded."
-                                      if _short >= _REFIRE_FLOOR_ILS else "")),
+                                      if _short >= _REFIRE_FLOOR_ILS else "")
+                                   # PR 179.2 (D161): one ticket moves at most a fifth of the book.
+                                   + (f" This is part of a {_ils(_plan['step']['whole_move_ils'])} move, "
+                                      f"capped at {_ils(_plan['step']['this_ticket_ils'])} a ticket; "
+                                      f"the rest comes in a later ticket."
+                                      if _plan.get("step") else "")),
                         # EVERY LEG, BEFORE THE BUTTON. These lines come from the
                         # same plan the executor runs, so the card cannot promise
                         # a trade Apply will not make, or hide one it will.
@@ -1973,7 +1978,7 @@ async def build_recommendations(session: AsyncSession, user: User,
                         "apply": {"kind": "core_to_basket", "objective": objective,
                                   "core_strategy_id": _core_id},
                         "meta": {"plan": {k: v for k, v in _plan.items()
-                                          if k in ("sells_ils", "sleeve_trim_ils",
+                                          if k in ("sells_ils", "sleeve_trim_ils", "step",
                                                    "sleeve_trim_from_ils",   # C15: from where
                                                    "cash_used_ils", "buys_ils",
                                                    "tax_ils", "shortfall_ils",
@@ -7145,6 +7150,10 @@ async def apply_recommendation(session: AsyncSession, user: User, rec_id: str,
             "executed" if kind in _ACTIONABLE_KINDS else "acknowledged",
             {"kind": kind, **detail} if detail else {"kind": kind})
 
+    # PR 179.1 (D160): a plan card writes its version (nothing if the intent did not change).
+    if kind in _PLAN_VERSION_KINDS:
+        await _plan_version(session, user, rec, kind)
+
     # kind == "none" -> acknowledged only; say so rather than claiming an edit
     if kind not in _ACTIONABLE_KINDS:
         return {"applied": "none", "advisory": True, "title": rec["title"],
@@ -7162,6 +7171,26 @@ async def apply_recommendation(session: AsyncSession, user: User, rec_id: str,
         session, user, kind, rec_id, nav_before, book_before, detail)
     await _journal(session, user, rec, spec, kind, rec_id, detail, ticket_id=ticket_id)
     return {"applied": kind, "title": rec["title"], **detail, **conservation}
+
+
+REALIGN_STEP_PCT = 20.0   # PR 179.2 (D161): one ticket moves at most this share of the book
+
+_PLAN_VERSION_KINDS = frozenset({"frontier_core", "frontier_resize", "sleeve_move",
+                                 "set_objective_and_rebalance", "set_plan", "book_review"})
+
+
+async def _plan_version(session, user, rec: dict, kind: str) -> None:
+    """PR 179.1: the plan version a plan card made. Accepting a card that waited for
+    the 30 days is the override, and the row says so. Never raises."""
+    from app.services import plan_versions
+    try:
+        hold = (rec.get("ticket_hold") or {}).get("reason")
+        row = await plan_versions.record(session, user, f"card:{kind}", override=(hold == "reshape"),
+                                         note=str(rec.get("title") or ""))
+        if row is not None:
+            await session.commit()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("plan version after %s: %s", kind, exc)
 
 
 async def _journal(session, user, rec: dict, spec: dict, kind: str, rec_id: str,
@@ -7534,7 +7563,7 @@ async def _apply_buy_funded(session: AsyncSession, user: User, spec: dict) -> di
 
 
 async def _core_plan(session: AsyncSession, user: User, rows, nav: float,
-                     objective: str | None, btgt: dict) -> dict | None:
+                     objective: str | None, btgt: dict, *, step: bool = False) -> dict | None:
     """THE ONE SIZING OF "bring the core back to its basket".
 
     Called by the CARD that offers the action and by the EXECUTOR that performs
@@ -7723,6 +7752,12 @@ async def _core_plan(session: AsyncSession, user: User, rows, nav: float,
     # C27: the sleeve shortfall, and the part of it a stop hold blocks (not reserved).
     out["sleeve_short_ils"] = round(_short_all, 2)
     out["sleeve_short_blocked_ils"] = round(min(blocked_ils, _short_all), 2)
+    if step:
+        # PR 179.2 (D161): the card and its Accept move at most this much of the book
+        # per ticket; plan_health measures the whole gap (step=False).
+        _pct = float(_setting("realign_step_pct", REALIGN_STEP_PCT))
+        if _pct > 0:
+            out = core_realign.cap_step(out, _pct / 100.0 * nav)
     return out
 
 
@@ -7752,7 +7787,7 @@ async def _apply_core_to_basket(session: AsyncSession, user: User, spec: dict) -
     rows = await list_positions(session, user)
     nav = book_nav_ils(rows)
     btgt = await _book_target(session, user, objective)
-    plan = await _core_plan(session, user, rows, nav, objective, btgt)
+    plan = await _core_plan(session, user, rows, nav, objective, btgt, step=True)
     if not plan or not plan.get("ok"):
         return {"note": ((plan or {}).get("detail")
                          or "There is nothing to realign in your core right now.")}

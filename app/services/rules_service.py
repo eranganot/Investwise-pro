@@ -1690,7 +1690,9 @@ def _adv_status(r, pos: dict) -> str | None:
         b = pos.get("book") or {}
         if b.get("dd_pct") is None:
             return "needs a few days of snapshots"
-        return f"{b['dd_pct']:.1f}% below the peak ({b.get('peak_on')}) · guard {L:g}%"
+        return (f"{b['dd_pct']:.1f}% below the peak ({b.get('peak_on')}"
+                + (f", the high since the budget began {b['since']}" if b.get("since") else "")
+                + f") · guard {L:g}%")
     return None
 
 

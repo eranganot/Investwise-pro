@@ -195,9 +195,10 @@ def test_the_card_and_the_button_share_one_sizing_function():
     from app.services import recommendations as R
 
     card = inspect.getsource(R.build_recommendations)
-    assert "_core_plan(session, user, rows, nav, objective, btgt)" in card
+    # PR 179.2: both pass step=True -- one sizing, the same ticket cap.
+    assert "_core_plan(session, user, rows, nav, objective, btgt, step=True)" in card
     ex = inspect.getsource(R._apply_core_to_basket)
-    assert "_core_plan(session, user, rows, nav, objective, btgt)" in ex, (
+    assert "_core_plan(session, user, rows, nav, objective, btgt, step=True)" in ex, (
         "the executor sizes the trade itself instead of reading the card's plan")
 
 

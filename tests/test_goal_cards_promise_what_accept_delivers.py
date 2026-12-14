@@ -76,8 +76,10 @@ def test_a_lever_that_is_offered_reaches_70_on_the_goal_after_accept():
 def test_the_headline_is_the_rules_replay_and_suggestions_are_sized_on_it():
     v = _solve(30_000, rules=RULES)
     rb, hl, lv = v["rules"], v["headline"], v["levers"]
-    assert hl == {"p_goal_pct": rb["on"]["p_goal_pct"], "without_rules_pct": rb["off"]["p_goal_pct"],
-                  "basis": "rules"}
+    assert {k: hl[k] for k in ("p_goal_pct", "without_rules_pct", "basis")} == {
+        "p_goal_pct": rb["on"]["p_goal_pct"], "without_rules_pct": rb["off"]["p_goal_pct"], "basis": "rules"}
+    # PR 180.1: beside it, the worst fall of the same (rules-on) paths.
+    assert hl["worst_fall_at_bar_pct"] == rb["on"]["worst_fall_at_bar_pct"]
     tu = rb.get("tuning") or {}
     want = "after_retune" if tu.get("material") else "rules_as_they_are"
     assert lv["sized_on"] == want

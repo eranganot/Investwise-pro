@@ -97,7 +97,25 @@ def _ticket_open_always():
     # database accumulates decisions across tests.
     for n, v in zip(names, (168, 0, 0.0, 10**9)):
         setattr(trade_ticket, n, v)
+    # PR 179.1: no 30-day minimum between plan changes -- many tests change the
+    # plan twice. `test_pr179_1_plan_versions.py` sets it back explicitly.
+    from app.services import plan_versions
+    saved_days = plan_versions.MIN_DAYS
+    plan_versions.MIN_DAYS = 0
+    # PR 179.2: realigns in one step and no stop-width cadence -- the realign tests pin
+    # the whole move; `test_pr179_2_transition_and_stops.py` turns both back on.
+    import app.services.recommendations as _rec
+    saved_step, saved_stops = _rec.REALIGN_STEP_PCT, trade_ticket.STOP_RETUNE_DAYS
+    _rec.REALIGN_STEP_PCT, trade_ticket.STOP_RETUNE_DAYS = 0.0, 0
+    # PR 180.2: no drawdown budget -- it would arm a book guard for every test user and move
+    # every guard test's high to "today". `test_pr180_2_drawdown_budget.py` turns it on.
+    from app.services import drawdown_budget as _ddb
+    saved_budget = _ddb.BUDGET_PCT
+    _ddb.BUDGET_PCT = 0.0
     yield
+    _ddb.BUDGET_PCT = saved_budget
+    _rec.REALIGN_STEP_PCT, trade_ticket.STOP_RETUNE_DAYS = saved_step, saved_stops
+    plan_versions.MIN_DAYS = saved_days
     for n, v in saved.items():
         setattr(trade_ticket, n, v)
 

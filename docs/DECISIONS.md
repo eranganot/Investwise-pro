@@ -224,6 +224,58 @@
   must fail on HEAD. Validate the instrument before believing the number.
 - **D36 · 2026-10-07 (PR 104c.1) · `conftest.py` fails the run on any unregistered skip; caches have TTL settings tests can zero.**
 - **D37 · 2026-10-05 (PR 94) · CI cancels duplicate runs for the same SHA.**
+- **D164 · 2026-12-07 (PR 180.3) · The optimiser treats the drawdown budget as a hard limit and shows what breaking it
+  buys.** Owner, 2026-12-07: "Hard limit, show the cost". In the book reviewer (`book_optimizer._judge_budget`, over
+  `_judge`): with the book as held inside the budget, a change whose worst fall at the bar would end over it is never
+  recommended (tier 0); with the book OVER it, a change that brings it within ranks first (tier 3) whatever it does to
+  the goal's chance -- the budget wins (D155) -- then one that cuts the worst fall by 2 points or more (tier 2.5, the
+  smaller fall first); one that deepens it is not offered; a change that leaves the fall where it is keeps `_judge`'s
+  goal ranking. "All core" becomes an option only as a way back inside. The review lists up to three changes the budget
+  ruled out with the goal chance they would add and their worst fall (`over_budget`); the card says them, never offers
+  them. The goal model's resize card is not offered when it would leave the book over the budget and deeper than
+  today (`frontier_service.breaks_budget`). The core-switch card is not judged by the budget yet: its scores carry no
+  worst fall. → PR 180.3
+- **D163 · 2026-12-07 (PR 180.2) · The drawdown budget is measured from its start; the book's guard fires at 75% of
+  it.** Setting `drawdown_budget_pct` (20; 0 = none). Owner, 2026-12-07, answering "where should the budget be
+  measured from" with the book 23.1% below its 2026-09-28 high: **"From today's level"** -- the budget's start is the
+  day it is first read (`kv_settings["drawdown_budget:<email>"].since`), and the book's drawdown guard looks for its
+  high only from that day (`advanced_rules.drawdown_from(since=)`). The guard is held at 75% of the budget (15%):
+  created if missing, moved if it differs (`drawdown_budget.sync_guard`, recorded `by: budget`); the protection tuner
+  may not try a level above it nor "no guard" (`cap_levels`), and a retune measured before cannot lift it
+  (`OVER_DRAWDOWN_BUDGET`). It still fires the existing CRITICAL de-risk card (sell 25% of the most volatile holding),
+  which is urgent under the ticket. Also answered: the optimiser treats the budget as a **hard limit** and shows what
+  breaking it would buy -- PR 180.3. → PR 180.2
+- **D162 · 2026-12-07 (PR 180.1) · Every option shows its worst fall and its chance to end ahead of SPY, counted path
+  by path.** The worst fall is read at the goal's own bar (`on_track_pct`, 70%): the deepest fall from a high that
+  7 in 10 simulated paths stay within (`worst_fall_at_bar_pct`), beside the typical path's (`_median_pct`) and SPY's
+  own at the same bar. The chance to beat SPY is the share of paths where the book ENDS with more money than SPY on
+  the same path -- the same history blocks (same seed, block, history length and path count draw the same starts;
+  `simulate` and `simulate_rules` draw them identically, and a test proves a no-rules one-asset rules run reproduces
+  the plain run exactly), the same deposits on the same days. With the rules as armed when the solve has them, else
+  the no-rules tail. Without SPY's own ILS history in the solve there is no count (None), never a stand-in. The
+  existing aggregate comparison (`roi_at_confidence_pct` vs SPY) is unchanged. Owner, 2026-12-06: "what's the chance
+  to beat the SPY?". → PR 180.1
+- **D161 · 2026-12-07 (PR 179.2) · A big move goes in steps; a plan switch is not budget-blocked; stop widths change
+  with the plan or monthly.** A core realign moves at most 20% of the book per ticket (`realign_step_pct`): every leg
+  is scaled by the same fraction (`core_realign.cap_step`), a full exit becomes a partial sale, and the card says the
+  rest comes in a later ticket; the card and its Accept share `_core_plan(step=True)`, while `plan_health` measures
+  the whole gap. The 10-trading-day rest on the same card (PR 177) spaces the steps -- the plan's "over two tickets
+  past 20% turnover", generalised. For the 30 days after a real plan version, realign and sleeve-funding cards are
+  exempt from the turnover budget (they are the switch the plan mandates). A card that edits or removes stops
+  ("One exit per holding", "Retune your protection") waits `stop_retune_days` (30) after a card last changed a
+  stop's width (rule events marked `by: card`), unless the plan changed since; a card that ADDS a missing stop is
+  never held, and a stop you set yourself does not count. Measured 2026-12-07: 59 card-made stop-width changes in 90
+  days, the last on 12-05. → PR 179.2
+- **D160 · 2026-12-07 (PR 179) · A plan version is a change to the plan's intent, recorded by the path that made it.**
+  Intent = the core, the sleeves and their sizes, the objective, the cash target, the leveraged ceiling and the
+  commodities carve-out: what `book_target` composes the target from by choice. NOT a version: a sleeve's own signal
+  moving its target (the nightly `strategy_signals` job -- that is the sleeve you chose doing its job), stop widths
+  (PR 179.2 gives them their own cadence), and card thresholds. Stored in a table of its own (`plan_versions`,
+  migration 0032, alone per D17), not in `plan_applications`, whose `last_accepted` reads the newest row whatever
+  its action. A row is written only when the intent's fingerprint changes; a change the writing path did not report
+  is still caught and recorded as `observed`. The 30-day minimum between versions has a one-tap override, logged on
+  the row (owner-approved plan, 2026-12-06). Owner, 2026-12-07: the SMH stop is off by his choice; the turnover
+  budget counts the whole quarter. → PR 179.0-179.2
 - **D159 · 2026-12-06 (PR 178) · A routine card shows its cost; a losing family and an over-budget quarter wait.**
   Owner 2026-12-06 (PR 178 choices): the benefit test is the FAMILY TRACK RECORD, not a per-card forecast: a routine
   card whose family (`decision_journal.family_of`) has at least 10 decisions scored at +20 trading days and lost money

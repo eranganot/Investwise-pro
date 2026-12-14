@@ -134,6 +134,27 @@ SPEC: dict[str, tuple[str, str, float, float]] = {
                                 "Once this many decisions of one type are scored 20 trading days on and together "
                                 "lost money after tax, that type's cards wait under the ticket with the evidence.",
                                 1.0, 100.0),
+    # PR 179.1 (D160): one plan version a month.
+    "reshape_min_days": ("Days between plan changes",
+                         "A change to the core, the sleeves, the objective or the cash target waits this long after "
+                         "the last one, so each version has time to show whether it works. You can override it "
+                         "(it is recorded). 0 = no minimum.",
+                         0.0, 365.0),
+    # PR 179.2 (D161).
+    "realign_step_pct": ("Largest realign per ticket (% of the book)",
+                         "A realign that would move more than this share of the book is done in steps: this much "
+                         "in one ticket, the rest in a later one. 0 = all at once.",
+                         0.0, 100.0),
+    "stop_retune_days": ("Days between stop-width changes",
+                         "The 'One exit per holding' and 'Retune your protection' cards change a stop's width only "
+                         "after your plan changes or once this many days have passed since a card last changed one. "
+                         "A card that adds a missing stop is never held. 0 = no minimum.",
+                         0.0, 365.0),
+    # PR 180.2 (D163): beside the goal, and it wins over the goal when they conflict.
+    "drawdown_budget_pct": ("Drawdown budget (% fall from a high)",
+                            "The deepest fall from a high you accept, measured from the day the budget began. "
+                            "Your book's drawdown guard fires its de-risk card at 75% of it. 0 = no budget.",
+                            0.0, 60.0),
 }
 
 # List settings: one to four values, each inside the bounds.
@@ -141,7 +162,8 @@ LISTS = {"guard_levels", "guard_fractions_tried", "guard_rearm_gaps_tried"}
 
 # Whole-number settings: stored and returned as int.
 _INTEGER = {"ideas_shown", "max_idea_cards", "ignore_mute_days", "done_mute_days", "commodity_buys_core_only",
-            "ticket_weekday", "ticket_hour", "cooldown_trading_days", "track_record_min_scored"}
+            "ticket_weekday", "ticket_hour", "cooldown_trading_days", "track_record_min_scored",
+            "reshape_min_days", "stop_retune_days"}
 
 
 def defaults(plan=None) -> dict:
@@ -165,6 +187,8 @@ def defaults(plan=None) -> dict:
     from app.services.leveraged_ceiling import CEILING_PCT
     from app.services.rules_service import REARM_AFTER_DAYS
     from app.services import trade_ticket as tt
+    from app.services import drawdown_budget as _db
+    from app.services import plan_versions as _pv
     return {"leveraged_ceiling_pct": CEILING_PCT,
             "ticket_weekday": tt.TICKET_WEEKDAY,
             "ticket_hour": tt.TICKET_HOUR,
@@ -172,6 +196,10 @@ def defaults(plan=None) -> dict:
             "cooldown_trading_days": tt.COOLDOWN_TRADING_DAYS,
             "turnover_budget_x": tt.TURNOVER_BUDGET_X,
             "track_record_min_scored": tt.TRACK_RECORD_MIN_SCORED,
+            "reshape_min_days": _pv.MIN_DAYS,
+            "realign_step_pct": rec.REALIGN_STEP_PCT,
+            "stop_retune_days": tt.STOP_RETUNE_DAYS,
+            "drawdown_budget_pct": _db.BUDGET_PCT,
             "rearm_after_days": REARM_AFTER_DAYS,
             "concentration_cap_pct": round(_row["concentration_cap"] * 100.0, 2),
             "sleeve_drift_band_pts": rec.SLEEVE_DRIFT_BAND_PCT,

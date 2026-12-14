@@ -3,7 +3,12 @@
 **Status:** approved by the owner 2026-12-06, defaults included (D155). Active plan. Done: PR 175 (D154), PR 176.0-176.2
 (tax offset D156, decision journal D157), PR 177 (weekly ticket + cooldown, D158), PR 177b (one Accept for the
 ticket; true netting deferred until the journal shows it matters), PR 178 (cost line, turnover budget, family
-track record in place of the 2x-cost test, bands at the tuner's width; D159). Next: PR 179.
+track record in place of the 2x-cost test, bands at the tuner's width; D159), PR 179.0-179.1 (plan versions on every path, one change a month with a logged
+override, switching cost and record on plan cards; D160), PR 179.2 (realign in 20% steps, the switch exempt from
+the budget, stop widths with the plan or monthly; D161), PR 180.1 (worst fall and chance to end ahead of SPY on every option,
+path by path; D162), PR 180.2 (the 20% drawdown budget measured from 2026-12-07, the book's guard at 15%; D163).
+PR 180.3 (the budget as the optimiser's hard limit; D164). The plan is complete; next: revisit the 70% leveraged
+ceiling with the worst-fall numbers, and judge the core-switch card by the budget.
 Review doc (charts, evidence): https://claude.ai/artifact/8HQP6nWgnmgPURhbBWK2Qj
 How to work (gate, smokes, shipping): `EXECUTION_PLAN_2026-10-23_after-review.md` §0-§1, unchanged.
 Each PR is live and its smoke PASS before the next starts.
