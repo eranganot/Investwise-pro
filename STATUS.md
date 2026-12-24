@@ -1,6 +1,6 @@
 # InvestWise Pro — Status
 
-_Last updated: 2026-12-24 by Claude (PR 184: a cap on each 2x/3x fund, D168; PR 183: drawdown warning from 20%, hard limit above 35%, D167; PR 182: the S&P 500 as a core, D166; PR 181: the losses 2026's earlier sells never recorded, D165; PR 180.3: the drawdown budget is the optimiser's hard limit, D164 -- the trade-quality plan is complete; PR 180.2: drawdown budget from its start, the guard at 75%, D163; PR 180.1: worst fall and chance to beat SPY on every option, D162; PR 179.2: realign in steps, the switch not budget-blocked, stop widths monthly, D161; PR 179.1: plan versions on every path, one change a month, switching cost, D160; PR 179.0: plan_versions migration alone, D160; PR 178: what a trade costs, a quarterly turnover budget, the family track record, bands at the tuner's width, D159; PR 177b: one Accept for the weekly ticket; PR 177: urgent now, routine on a weekly ticket, D158; PR 176.3: one accept, one rebuilt decision; PR 176.2: the decision journal and "Did it work?", D157; PR 176.1: losses offset gains in the tax year, D156; PR 176.0: migration 0031 alone; PR 175: the account chart's SPY line is in shekels, D154; the trade-quality plan, D155). Last product PR: **177b**. **Active plan:** [`docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md`](docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md) (PR 175-180; next PR 176). How to work: [`docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md`](docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md) §0-§1. Sleeve plan [`docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md`](docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md): **complete** (PR 131-136b); follow-ups in BACKLOG P14-P19, O6, V3, C15-C17. 2026-10-22 review: PR 139-148 plan in the review doc. Gate until GitHub Actions minutes reset on 2026-11-01: full suite on local SQLite and local Postgres (Python 3.12), ruff on app and tests, and the PR's smoke against a locally served build; then the same smoke on production after deploy._
+_Last updated: 2026-12-24 by Claude (PR 185: the admission gate against SPY, D169; PR 184: a cap on each 2x/3x fund, D168; PR 183: drawdown warning from 20%, hard limit above 35%, D167; PR 182: the S&P 500 as a core, D166; PR 181: the losses 2026's earlier sells never recorded, D165; PR 180.3: the drawdown budget is the optimiser's hard limit, D164 -- the trade-quality plan is complete; PR 180.2: drawdown budget from its start, the guard at 75%, D163; PR 180.1: worst fall and chance to beat SPY on every option, D162; PR 179.2: realign in steps, the switch not budget-blocked, stop widths monthly, D161; PR 179.1: plan versions on every path, one change a month, switching cost, D160; PR 179.0: plan_versions migration alone, D160; PR 178: what a trade costs, a quarterly turnover budget, the family track record, bands at the tuner's width, D159; PR 177b: one Accept for the weekly ticket; PR 177: urgent now, routine on a weekly ticket, D158; PR 176.3: one accept, one rebuilt decision; PR 176.2: the decision journal and "Did it work?", D157; PR 176.1: losses offset gains in the tax year, D156; PR 176.0: migration 0031 alone; PR 175: the account chart's SPY line is in shekels, D154; the trade-quality plan, D155). Last product PR: **177b**. **Active plan:** [`docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md`](docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md) (PR 175-180; next PR 176). How to work: [`docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md`](docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md) §0-§1. Sleeve plan [`docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md`](docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md): **complete** (PR 131-136b); follow-ups in BACKLOG P14-P19, O6, V3, C15-C17. 2026-10-22 review: PR 139-148 plan in the review doc. Gate until GitHub Actions minutes reset on 2026-11-01: full suite on local SQLite and local Postgres (Python 3.12), ruff on app and tests, and the PR's smoke against a locally served build; then the same smoke on production after deploy._
 
 **What this file is:** the changelog. Newest first, one `## PR NN — …` entry per shipped PR, covering what changed, why,
 how it was verified (tests, smoke result with SHA, QA), and what is still broken on purpose. Add an entry every time you ship.
@@ -37,6 +37,51 @@ how it was verified (tests, smoke result with SHA, QA), and what is still broken
   - Rotate the GitHub PAT and the Railway token.
 
 ---
+
+## PR 185 -- The admission gate: a strategy takes NEW money only if it beats SPY after tax (D169)
+
+**Owner, 2026-12-24:** beat SPY is goal #1 (D166); "block new ones only" (the two sleeves he holds are decided at the
+end, with the evidence); asked whether a strategy that beats SPY in both windows but carries the shrinking-edge
+warning may be added before any shadow period: "sure".
+
+**Found before building -- PROVEN (production's stored backtests, read 2026-12-23, engine a7).** The plan was two PRs
+(an after-tax "vs SPY" test, then an out-of-sample test). Both already exist: every stored backtest holds the strategy
+and SPY after tax over the whole window, and again over the part the rule was not tuned on (split 2022-01-01).
+- Above SPY in BOTH: the six leveraged Nasdaq / semiconductor rules and plain QQQ (3x semis 32.2 / 25.7, 3x Nasdaq trend
+  29.4 / 18.5, ... QQQ 19.7 / 12.1, against SPY 14.3 / 10.5).
+- Every diversifier fails the ten years. The owner's two: 2x Gold Trend 7.7 (since 2022: 21.0), Quality Momentum 5
+  10.2 (12.3) -- both above SPY since 2022, both below it over the window; gold lost money before 2022.
+- So the two backtest tests do NOT separate the leveraged rules -- including the one behind October's loss. Said to
+  the owner as a correction: the out-of-sample check is not the test of "one lucky decade" it was described as.
+- D90 (2026-10-13) had moved the overfitting verdict from "against SPY" to "against holding the strategy's own fund",
+  under which every 3x rule reads "holds up". Against SPY five of the six read "likely overfitted" (3x Nasdaq trend:
+  55.3%/yr before the split, 18.5% after); `verdict_vs_benchmark` kept that reading, shown nowhere.
+
+**What changes.** `admission_gate` (new, measures nothing):
+- `verdict(backtest)`: PASS = above SPY after tax over the whole window AND since the split; no measurement in both
+  = not a pass. On a pass, the WARNING is the SPY reading D90 took off the card ("most of its edge over SPY went after
+  2022" / "its edge over SPY shrank after 2022"). A warning, not a refusal.
+- `sleeve_service.add_or_resize`: a NEW sleeve that does not pass is refused (`ADMISSION_GATE`, the two numbers in the
+  reason), before anything is written. Re-sizing or removing a held sleeve is not judged. Every adder goes through it
+  (apply a strategy, swap, the goal's resize, the target solver, the book review's move).
+- `book_optimizer.candidates(blocked=)`: the reviewer never proposes ADDING a strategy the gate would refuse.
+- `/strategies/backtests`: `vs_spy` on every strategy, `admission_gate_on`; the strategy card shows "Beats SPY after tax
+  in both windows" / "Fails the SPY gate" and the warning. Setting `admission_gate_on` (1). `sw.js` iw-v88.
+- The suite runs with the gate off (conftest): it adds sleeves with no backtest stored.
+
+**Not in this PR.** Shadow books (each strategy scored nightly against SPY in ILS with no money) -- now the only part
+of the gate that could stop a leveraged rule, and by the owner's answer not a precondition for one that passes here.
+The verdict on the two held sleeves (owner, at the end). BACKLOG SP.
+
+**Tests.** `test_pr185_admission_gate.py` (10), on production's own numbers: a leveraged rule passes and says its edge
+went; the owner's two fail the ten years and only the ten years; failing the recent window alone fails; no measurement
+is not a pass; it is a setting and the suite runs without it; the reviewer never proposes a blocked add and can still
+remove a held sleeve; a failing or unmeasured NEW sleeve is refused with nothing written, a held one is re-sized, a
+passing one is added; the list carries every verdict; the card shows it. Gate: full suite on local Postgres 16 (Python
+3.13), two shards: 3,279 passed, 7 failed, none from this change (the same seven as PR 182-184). ruff 0.15.22 clean.
+
+**Smoke.** `scripts/smoke/smoke-pr185-admission-gate.ps1` (read-only). **Pending**: run with `-Sha` after the push and one
+`POST /plan/optimizer/refresh`.
 
 ## PR 184 -- A cap on each 2x/3x fund: 15% for a 3x fund, 22.5% for a 2x fund (D168)
 

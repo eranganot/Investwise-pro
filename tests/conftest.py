@@ -117,7 +117,13 @@ def _ticket_open_always():
     from app.services import leveraged_ceiling as _lcc
     saved_fund_cap = _lcc.FUND_CAP_3X_PCT
     _lcc.FUND_CAP_3X_PCT = 0.0
+    # PR 185: no admission gate -- the suite adds sleeves with no backtest stored, which the
+    # gate refuses ("not measured"). `test_pr185_admission_gate.py` turns it on.
+    from app.services import admission_gate as _ag
+    saved_gate = _ag.ENFORCE
+    _ag.ENFORCE = False
     yield
+    _ag.ENFORCE = saved_gate
     _lcc.FUND_CAP_3X_PCT = saved_fund_cap
     _ddb.BUDGET_PCT, _ddb.LIMIT_PCT = saved_budget, saved_limit
     _rec.REALIGN_STEP_PCT, trade_ticket.STOP_RETUNE_DAYS = saved_step, saved_stops

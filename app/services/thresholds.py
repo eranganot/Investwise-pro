@@ -60,6 +60,11 @@ SPEC: dict[str, tuple[str, str, float, float]] = {
                                "No app buy takes a single 3x fund past this share of the book, and a sleeve's "
                                "3x fund is managed to it (the rest of the sleeve is managed in your core). A 2x "
                                "fund may be 1.5 times this: the same exposure. 0 = no cap per fund.", 0.0, 100.0),
+    # PR 185 (D169, owner 2026-12-24): a new sleeve has to beat SPY after tax.
+    "admission_gate_on": ("New sleeves must beat SPY (1 = on, 0 = off)",
+                          "A strategy is added as a new sleeve, or proposed by the book review, only if its "
+                          "backtest beat SPY after tax over the whole window AND since the 2022 split. Sleeves "
+                          "you already hold are not touched. 0 = no gate.", 0.0, 1.0),
     # C18 (owner, 2026-10-23): switched-off protection comes back on by itself.
     "rearm_after_days": ("Re-arm switched-off protection after (days)",
                          "A stop, trailing stop, profit-protect, trend break or drawdown guard that has been off "
@@ -172,6 +177,7 @@ LISTS = {"guard_levels", "guard_fractions_tried", "guard_rearm_gaps_tried"}
 
 # Whole-number settings: stored and returned as int.
 _INTEGER = {"ideas_shown", "max_idea_cards", "ignore_mute_days", "done_mute_days", "commodity_buys_core_only",
+            "admission_gate_on",
             "ticket_weekday", "ticket_hour", "cooldown_trading_days", "track_record_min_scored",
             "reshape_min_days", "stop_retune_days"}
 
@@ -201,6 +207,7 @@ def defaults(plan=None) -> dict:
     from app.services import plan_versions as _pv
     return {"leveraged_ceiling_pct": CEILING_PCT,
             "leveraged_fund_cap_pct": FUND_CAP_3X_PCT,
+            "admission_gate_on": 1,
             "ticket_weekday": tt.TICKET_WEEKDAY,
             "ticket_hour": tt.TICKET_HOUR,
             "ticket_open_hours": float(tt.TICKET_OPEN_HOURS),

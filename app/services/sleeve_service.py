@@ -481,6 +481,12 @@ async def add_or_resize(session: AsyncSession, user: User, strategy_id: str,
 
     row = next((s for s in sleeves if s.strategy_id == strategy_id), None)
     if row is None:
+        # PR 185 (D169): a NEW sleeve has to beat SPY after tax. A held one is only re-sized here.
+        from app.services import admission_gate
+        gate = await admission_gate.refusal(session, strategy_id)
+        if gate:
+            return {"ok": False, "error": "sleeve does not pass the admission gate", "reason": gate,
+                    "refused": "ADMISSION_GATE", "allocated_pct": total_pct(sleeves)}
         session.add(PlanSleeve(subject=user.email, strategy_id=strategy_id,
                                sleeve_pct=float(sleeve_pct), is_core=False))
         action, was = "added", None

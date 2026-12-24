@@ -4159,6 +4159,9 @@ function measuredProfile(s){
   const vtone=m.volatility_pct>=40?'bad':m.volatility_pct>=22?'warn':'';
   const ex=m.excess_cagr_pct, extone=ex>0?'':'warn';
   const oos=(bt.robustness||{}).out_of_sample||{};
+  // PR 185 (D169): the admission gate's verdict -- above SPY after tax over the whole
+  // window AND since the split -- and, against SPY, how much of the edge went after it.
+  const vs=s.vs_spy||null;
   // PR 128: the same rule over 2000-2016 (D92). The ten-year window has no
   // real crash in it; a trend sleeve that steps back into QQQ still fell with
   // QQQ in 2000-2002, and that is the number to see before sizing it.
@@ -4178,6 +4181,9 @@ function measuredProfile(s){
     ${chip("Worst drawdown","-"+m.max_drawdown_pct+"%",dtone)}
     ${lh.ok?`<span class="stchip ${lh.max_drawdown_pct>=60?'bad':'warn'}" title="Re-run over ${lh.start}→${lh.end}, years no strategy here was designed against: ${lh.cagr_pct}%/yr against ${lh.compared_with==="its base"?`${lh.base_cagr_pct}%/yr for its base`:`${lh.own_hold_cagr_pct}%/yr for holding its own funds`}. ${(lh.rebuilt||[]).length?`Rebuilt: ${lh.rebuilt.join(", ")}; ${lh.assumptions}.`:""}">Worst drop incl. 2000–2016 <b>-${lh.max_drawdown_pct}%</b></span>`:""}
     ${ex!=null?chip("vs S&P",(ex>0?"+":"")+ex+"%/yr",extone):""}
+    ${vs&&vs.passes===true?`<span class="stchip" title="${vs.why}">Beats SPY after tax in both windows</span>`:""}
+    ${vs&&vs.passes===false?`<span class="stchip bad" title="${vs.why}">Fails the SPY gate &mdash; not added as a new sleeve</span>`:""}
+    ${vs&&vs.passes===true&&vs.warning?`<span class="stchip warn" title="${vs.why}">&#9888; ${vs.warning}</span>`:""}
     ${m.trades_per_year!=null?chip("Trades","~"+m.trades_per_year+"/yr"):""}
     ${m.tax_drag_pct?chip("Tax drag","-"+m.tax_drag_pct+"%/yr",'warn'):""}
     ${s.style?chip("Style",s.style):""}

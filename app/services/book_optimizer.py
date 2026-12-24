@@ -46,15 +46,18 @@ def _cat():
     return strategy_catalog
 
 
-def candidates(current: dict[str, float], corr: dict | None, *, cash_floor_pct: float = 0.0) -> list[dict]:
-    """One step's candidate books. Pure. Each: {kind, sleeve, book}."""
+def candidates(current: dict[str, float], corr: dict | None, *, cash_floor_pct: float = 0.0,
+               blocked: set | frozenset = frozenset()) -> list[dict]:
+    """One step's candidate books. Pure. Each: {kind, sleeve, book}.
+    PR 185 (D169): `blocked` are strategies the admission gate would refuse as a new sleeve --
+    never proposed as an add (a card may not offer what its Accept will refuse)."""
     from app.services import sleeve_diversity as div
     cat = _cat()
     out = []
     room = 100.0 - sum(current.values()) - cash_floor_pct
     for sid in cat.active_ids():
         e = cat.get(sid) or {}
-        if sid in current or e.get("explore_only"):
+        if sid in current or e.get("explore_only") or sid in blocked:
             continue
         if div.same_bets_for(sid, list(current), corr):
             continue
@@ -193,6 +196,8 @@ async def optimize(session, user) -> dict:
     corr = await div.load_correlations(session)
     min_step = _min_step()
     budget = _budget()
+    from app.services import admission_gate
+    blocked = await admission_gate.blocked_ids(session)      # PR 185: never proposed as an add
 
     async def pair(cur: dict, cand: dict, adds: list[str]) -> tuple[dict, dict] | None:
         res = await fs.score_books(session, user, [cur, cand], extra_sleeves=adds or None, nominal_nav=nominal)
@@ -207,7 +212,7 @@ async def optimize(session, user) -> dict:
     steps, tried, singles = [], 0, []
     for step_no in range(MAX_STEPS):
         best = None
-        cands = candidates(current, corr)
+        cands = candidates(current, corr, blocked=blocked)
         if step_no == 0 and len(current) > 1:
             # C29: the plainest alternative to the sleeves -- none of them, all core.
             cands.append({"kind": "remove_all", "sleeve": None, "book": {}})

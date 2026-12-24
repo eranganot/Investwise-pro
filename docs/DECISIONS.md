@@ -224,6 +224,13 @@
   must fail on HEAD. Validate the instrument before believing the number.
 - **D36 · 2026-10-07 (PR 104c.1) · `conftest.py` fails the run on any unregistered skip; caches have TTL settings tests can zero.**
 - **D37 · 2026-10-05 (PR 94) · CI cancels duplicate runs for the same SHA.**
+- **D169 · 2026-12-24 (PR 185) · A strategy takes NEW money only if it beat SPY after tax over the whole backtest AND
+  since the 2022 split; sleeves already held are the owner's to decide; a passing strategy is added at once.** Owner,
+  2026-12-24 ("block new ones only"; "sure" to adding one that passes before any shadow period, against Claude's
+  recommendation that everything wait). The shrinking-edge reading against SPY (taken off the card by D90) is shown
+  again as a warning beside D90's own-fund verdict; neither refuses. No measurement is not a pass. The backtest tests
+  do not separate the leveraged rules from each other, so what limits them is D168 (15% / 22.5% per fund) and D167
+  (the 35% limit), and what could tell them apart is the shadow book (not built).
 - **D168 · 2026-12-24 (PR 184) · No single 2x/3x fund past 15% of the book (a 2x fund 22.5%); the 70% ceiling on all
   of them stays.** Owner, 2026-12-24, on a replay of 30 Sep - 23 Oct at 10 / 15 / 20% (-3.7 / -6.4 / -8.8% against
   -12.7% uncapped): 10 leaves leverage too small for the 30%/yr goal, 20 still lets one fund cost about 9 points in a
