@@ -91,6 +91,7 @@ Scripts authenticate with `X-Agent-Key` (SUPERADMIN).
 | GET / POST / PUT / DELETE | `/api/v1/portfolio/standing-orders[/{id}]`, `POST …/run` | U / A | ✅ | Monthly deposits |
 | GET | `/api/v1/portfolio/ledger` | U | | Transactions, newest first |
 | GET / POST | `/api/v1/portfolio/ledger/repair`, `/ledger/repair-held-cash` | U / A | | Preview / apply history repairs (`confirm`) |
+| GET / POST | `/api/v1/portfolio/tax/loss-baseline` | U / A | | PR 181: preview / record (`confirm`, once a year) the losses sells without a gain never recorded; the tax account refunds |
 | GET / POST | `/api/v1/portfolio/reconcile/preview`, `/apply`, `/baseline` | U / A | | Share-count reconciliation |
 | GET | `/api/v1/portfolio/nav-history?range=` | U | ✅ | Real recorded NAV |
 | POST | `/api/v1/portfolio/nav-history/snapshot` | A | ✅ | "Record today now" |

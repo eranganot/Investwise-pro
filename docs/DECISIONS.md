@@ -224,6 +224,13 @@
   must fail on HEAD. Validate the instrument before believing the number.
 - **D36 · 2026-10-07 (PR 104c.1) · `conftest.py` fails the run on any unregistered skip; caches have TTL settings tests can zero.**
 - **D37 · 2026-10-05 (PR 94) · CI cancels duplicate runs for the same SHA.**
+- **D165 · 2026-12-24 (PR 181) · A year's sells that recorded no gain are corrected once, by their sum, from the
+  book's own totals.** Owner, 2026-12-24: "use the accounting identity, as a one-off correction: ok". The per-sale
+  rebuild was rejected: the ledger cannot replay the book before 2026-09-30, and 757 of the 1,169 tax was charged in
+  Aug-Sep. Realised gain before tax = cost basis - money put in + tax charged; the shortfall against the account is
+  written as one `tax_loss_baseline` leg and the ordinary settlement refunds it. Never a gain, once a year, dry run by
+  default, applied only on the owner's word. A documented limit that costs money is a BACKLOG row with a size, not a
+  docstring.
 - **D164 · 2026-12-07 (PR 180.3) · The optimiser treats the drawdown budget as a hard limit and shows what breaking it
   buys.** Owner, 2026-12-07: "Hard limit, show the cost". In the book reviewer (`book_optimizer._judge_budget`, over
   `_judge`): with the book as held inside the budget, a change whose worst fall at the bar would end over it is never

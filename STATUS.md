@@ -1,6 +1,6 @@
 # InvestWise Pro — Status
 
-_Last updated: 2026-12-07 by Claude (PR 180.3: the drawdown budget is the optimiser's hard limit, D164 -- the trade-quality plan is complete; PR 180.2: drawdown budget from its start, the guard at 75%, D163; PR 180.1: worst fall and chance to beat SPY on every option, D162; PR 179.2: realign in steps, the switch not budget-blocked, stop widths monthly, D161; PR 179.1: plan versions on every path, one change a month, switching cost, D160; PR 179.0: plan_versions migration alone, D160; PR 178: what a trade costs, a quarterly turnover budget, the family track record, bands at the tuner's width, D159; PR 177b: one Accept for the weekly ticket; PR 177: urgent now, routine on a weekly ticket, D158; PR 176.3: one accept, one rebuilt decision; PR 176.2: the decision journal and "Did it work?", D157; PR 176.1: losses offset gains in the tax year, D156; PR 176.0: migration 0031 alone; PR 175: the account chart's SPY line is in shekels, D154; the trade-quality plan, D155). Last product PR: **177b**. **Active plan:** [`docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md`](docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md) (PR 175-180; next PR 176). How to work: [`docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md`](docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md) §0-§1. Sleeve plan [`docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md`](docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md): **complete** (PR 131-136b); follow-ups in BACKLOG P14-P19, O6, V3, C15-C17. 2026-10-22 review: PR 139-148 plan in the review doc. Gate until GitHub Actions minutes reset on 2026-11-01: full suite on local SQLite and local Postgres (Python 3.12), ruff on app and tests, and the PR's smoke against a locally served build; then the same smoke on production after deploy._
+_Last updated: 2026-12-24 by Claude (PR 181: the losses 2026's earlier sells never recorded, D165; PR 180.3: the drawdown budget is the optimiser's hard limit, D164 -- the trade-quality plan is complete; PR 180.2: drawdown budget from its start, the guard at 75%, D163; PR 180.1: worst fall and chance to beat SPY on every option, D162; PR 179.2: realign in steps, the switch not budget-blocked, stop widths monthly, D161; PR 179.1: plan versions on every path, one change a month, switching cost, D160; PR 179.0: plan_versions migration alone, D160; PR 178: what a trade costs, a quarterly turnover budget, the family track record, bands at the tuner's width, D159; PR 177b: one Accept for the weekly ticket; PR 177: urgent now, routine on a weekly ticket, D158; PR 176.3: one accept, one rebuilt decision; PR 176.2: the decision journal and "Did it work?", D157; PR 176.1: losses offset gains in the tax year, D156; PR 176.0: migration 0031 alone; PR 175: the account chart's SPY line is in shekels, D154; the trade-quality plan, D155). Last product PR: **177b**. **Active plan:** [`docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md`](docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md) (PR 175-180; next PR 176). How to work: [`docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md`](docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md) §0-§1. Sleeve plan [`docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md`](docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md): **complete** (PR 131-136b); follow-ups in BACKLOG P14-P19, O6, V3, C15-C17. 2026-10-22 review: PR 139-148 plan in the review doc. Gate until GitHub Actions minutes reset on 2026-11-01: full suite on local SQLite and local Postgres (Python 3.12), ruff on app and tests, and the PR's smoke against a locally served build; then the same smoke on production after deploy._
 
 **What this file is:** the changelog. Newest first, one `## PR NN — …` entry per shipped PR, covering what changed, why,
 how it was verified (tests, smoke result with SHA, QA), and what is still broken on purpose. Add an entry every time you ship.
@@ -37,6 +37,54 @@ how it was verified (tests, smoke result with SHA, QA), and what is still broken
   - Rotate the GitHub PAT and the Railway token.
 
 ---
+
+## PR 181 -- The losses 2026's earlier sells never recorded, and the tax they refund (D165)
+
+**Owner, 2026-12-23:** "all of your recommendations ... put me in a worse position than the money I put and much worse
+than putting everything in the SPY ... investigate". One of the findings; approved 2026-12-24 ("Tax refund method: ok").
+
+**Root cause -- PROVEN (production ledger and `/portfolio`, read 2026-12-23 at `5c45296`).** The model book had paid
+1,168.61 ILS of tax in a year it lost money. All 463 sells of 2026-08 .. 11 carry no `gain_ils` (the column arrived
+with PR 176.0), and `tax_account.settle_amount` reads such a leg's gain back from its tax: exact for a gain, ZERO for
+a loss. The 2026 account read "net gain 4,674.43" = 1,168.61 / 25% -- the winners alone -- while cost basis
+(19,128.52) sat 871.48 below the 20,000 put in.
+- *Ruled out: the offset (PR 176.1) not running.* It ran on 12-10 (three `tax_offset` legs); it had only December's
+  -62.53 of recorded losses to work with.
+- *Ruled out: deposits or FX in the chart.* No flows; the SPY line is in ILS on the same steps (PR 175).
+- *Why silent.* PR 176.1's own docstring said 2026's earlier losses "cannot be recovered" -- written as a limit, never
+  sized, never a BACKLOG row. Every figure on screen was plausible.
+- *Blast radius.* NAV (about 5.5% of the money put in), the "after tax" scores in "Did it work?", goal progress, and
+  the tax line on every new card (`year_net_gain` read a 4,674 gain year, so every sale looked dearer than it is).
+
+**What changes.**
+- `tax_account.unrecorded_losses` (pure): realised gain after tax = cost basis - money put in (- accepted baseline);
+  before tax = that + tax charged net of settlements; unrecorded losses = min(0, that - the account's net gain).
+  Never positive: no gain is invented.
+- `tax_account.loss_baseline`: writes it ONCE a year as an `Adjust` leg on CASH (`tax_loss_baseline`, value 0, tax 0,
+  the loss in `gain_ils`), then the ordinary `settle` refunds the difference as a `tax_offset` leg. Loss first, refund
+  second. Dry run unless `confirm`; refuses a second run, a year with no gain-less sells, an unpriced book.
+- The account (`settle`, `year_net_gain`) counts the baseline like a losing sale, through one reader (`_year_legs`).
+- `GET /portfolio/tax/loss-baseline` (read-only preview) and `POST` with `confirm: true` (analyst).
+- Not changed: how a sale is taxed, the per-sale gain convention (USD gain at the sale's FX), any holding.
+
+**Known, on purpose.** The sum is measured with cost basis at today's FX, so currency moves on what was held count as
+gain: the refund errs small (by at most the 74 still owed), never large. The account chart will show the refund day
+as a one-day step up -- it is the tax of Aug-Nov coming back on one date, not a market move; history is not restated.
+
+**Tests.** `test_pr181_tax_loss_baseline.py` (6): production's own numbers give a 4,377.30 loss and a 1,094.33 refund;
+a net-losing year gets back what was charged and no more; a gain is never invented; the account counts the baseline;
+through the endpoint a preview and an unconfirmed POST write nothing, the confirmed one refunds once, the second is
+refused, and `year_net_gain` reads the corrected year; a year whose sells all kept their gain has nothing to record.
+Gate: full suite on local Postgres 16 (Python 3.13), two shards: 3,249 passed, 9 failed, none from this change --
+the known Python-3.13-only `test_the_two_cards_are_gone_from_the_source`; three from the sandbox (`http-ece` has no
+wheel: the two pin checks pass once the pins are installed, the push job's import check cannot); and five in
+`test_a_sleeve_cap_follows_the_plan.py` that fail the same way on `5c45296` in this shard order and pass alone (41 of
+42 with the change and without) -- an order dependence, BACKLOG V5. ruff 0.15.22 clean.
+
+**Smoke.** `scripts/smoke/smoke-pr181-tax-loss-baseline.ps1` (read-only). **Pending**: run with `-Sha` after the push; then the owner-approved
+`POST /portfolio/tax/loss-baseline {confirm: true}` is made once and the smoke run again. Dry run from production's
+GETs, 2026-12-24 07:55 Israel: 482 sells without a gain; account 4,674.43, true 297.13, unrecorded loss 4,377.30;
+charged 1,168.61, owed 74.28, refund 1,094.33; NAV 19,036.50 -> 20,130.83.
 
 ## PR 180.3 -- The optimiser treats the drawdown budget as a hard limit and shows what breaking it buys (D164)
 
