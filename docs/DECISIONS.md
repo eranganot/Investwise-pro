@@ -224,6 +224,14 @@
   must fail on HEAD. Validate the instrument before believing the number.
 - **D36 · 2026-10-07 (PR 104c.1) · `conftest.py` fails the run on any unregistered skip; caches have TTL settings tests can zero.**
 - **D37 · 2026-10-05 (PR 94) · CI cancels duplicate runs for the same SHA.**
+- **D166 · 2026-12-24 (PR 182) · Beat SPY first, 30%/yr second, the drawdown limit third; the index is the core.**
+  Owner, 2026-12-24, after the review of 16 Aug - 22 Dec. Reverses the order of D155 ("the drawdown budget wins over
+  the 30%/yr goal"). Decided with it: the drawdown limit becomes a warning from 20% to 35% and a hard limit above 35%
+  (replaces D164's hard 20%); a cap on each single leveraged fund, the 70% total ceiling unchanged; a strategy gets
+  money only after it beats SPY after tax in backtest, out of sample, and as a shadow book -- the two sleeves held
+  today (2x Gold Trend, Quality Momentum 5) fail the first test and WAIT for that gate, they are not moved now;
+  "park idle sleeve money in SPY" is a variant to backtest, not a switch (for Quality Momentum 5 the T-bills are the
+  rule). The book stays a model book.
 - **D165 · 2026-12-24 (PR 181) · A year's sells that recorded no gain are corrected once, by their sum, from the
   book's own totals.** Owner, 2026-12-24: "use the accounting identity, as a one-off correction: ok". The per-sale
   rebuild was rejected: the ledger cannot replay the book before 2026-09-30, and 757 of the 1,169 tax was charged in

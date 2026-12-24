@@ -51,7 +51,7 @@ def test_a_every_eligible_family_is_offered_with_what_it_would_do():
     assert o["core_is_unset"] is True
     assert o["current"] is None
     opts = o["options"]
-    assert len(opts) == 14, f"expected the 14 static families, got {len(opts)}"
+    assert len(opts) == 15, f"expected the 15 static families, got {len(opts)}"
     assert all(x["eligible"] for x in opts), "a rule-based strategy leaked into the core list"
 
     # A choice you cannot compare is not a choice. Every row has to carry the

@@ -59,7 +59,7 @@ def _cand(cid="c1", weights=None, source="catalog"):
 
 def test_every_catalog_family_converts_to_a_core():
     cands = strategies.core_candidates()
-    assert len(cands) == 14
+    assert len(cands) == 15
     for c in cands:
         assert c["weights"], c["id"]
         # The catalog's own numbers, unnormalised. `blend.core_spec` divides by
