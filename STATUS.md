@@ -84,7 +84,10 @@ moves the cut into the core; Today drops and clips; the writer refuses past one 
 own entry; My mix names both limits. Gate: full suite on local Postgres 16 (Python 3.13),
 two shards: 3,270 passed, 7 failed, none from this change (the same seven as PR 182-183). ruff 0.15.22 clean.
 
-**Smoke.** `scripts/smoke/smoke-pr184-fund-cap.ps1` (read-only). **Pending**: run with `-Sha` after the push.
+**Smoke.** `scripts/smoke/smoke-pr184-fund-cap.ps1` (read-only). **Production `df93235`: PASS 10/0/1** (Thu 2026-12-24 ~20:30
+Israel; the same checks run from Python against production, the .ps1 itself not executed). Read live: 3x fund 15%, ceiling
+70%, chosen 0 / managed 0 (both sleeves parked in BIL, so no 2x/3x fund is asked for or held -- the SKIP); sleeves
+35 / 24 and the S&P 500 core unchanged; Today not degraded. The cap has not yet bound on a live book.
 
 ## PR 183 -- A drawdown warning from 20% and a hard limit above 35% (D167)
 
