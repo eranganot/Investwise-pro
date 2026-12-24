@@ -73,8 +73,14 @@ limit; an old review is not shown. `test_pr180_2` / `test_pr180_3` re-pinned to 
 Gate: full suite on local Postgres 16 (Python 3.13), two shards: 3,261 passed, 7 failed, none from this change (the same
 seven as PR 182); the two settings-count checks re-pinned to 47 and re-run green. ruff 0.15.22 clean.
 
-**Smoke.** `scripts/smoke/smoke-pr183-drawdown-tiers.ps1` (read-only). **Pending**: run with `-Sha` after the push, then one
-`POST /plan/optimizer/refresh` (stores scores; changes nothing in the book) so the review is solved under the tiers.
+**Smoke.** `scripts/smoke/smoke-pr183-drawdown-tiers.ps1` (read-only). **Production `cd0974c`: PASS 11/0/2 on the build
+(the stored review predated it and was not shown), PASS 15/0/0 after one `POST /plan/optimizer/refresh`** (Thu
+2026-12-24 ~20:00 Israel; the same checks run from Python against production, the .ps1 itself not executed). Read live:
+warning 20, limit 35, zone inside (0.0% below the high since 2026-12-07); the book guard rule moved to 35% by
+`sync_guard`. The re-solved review (17:58 UTC): the book as held, worst fall 26.7% -- "above your 20% warning level,
+inside your 35% hard limit. A warning only"; title "Your book vs the S&P 500: 6.2%/yr vs 5.7%/yr at your 65% bar";
+four options, none past 35; two named as not offered because they break the limit (semiconductors 39.3%, leveraged
+Nasdaq 35.4%). Pushed from the cloud session (the owner asked: "I want you to merge it").
 
 ## PR 182 -- The S&P 500 as a core: the benchmark itself, held (D166)
 
