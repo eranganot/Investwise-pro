@@ -71,8 +71,14 @@ accept and nothing fights it. `test_core_choice` / `test_the_solver_varies_the_c
 local Postgres 16 (Python 3.13), two shards: 3,253 passed, 7 failed, none from this change -- the same seven as PR 181
 less the two pin checks (BACKLOG V5 x5, the Python-3.13-only test, the sandbox's missing `http-ece`). ruff 0.15.22 clean.
 
-**Smoke.** `scripts/smoke/smoke-pr182-sp500-core.ps1` (read-only). **Pending**: run with `-Sha` after the push, then the
-owner-approved `POST /plan/core {strategy_id: grow_sp500}` (inside the 30-day gate, so with its override), then again.
+**Smoke.** `scripts/smoke/smoke-pr182-sp500-core.ps1` (read-only). **Production `f3d2a39`: PASS 9/0/1 before the switch,
+PASS 11/0/0 after** (Thu 2026-12-24 ~16:50 Israel; the same checks run from Python against production, the .ps1 itself
+not executed). **Switched on the owner's word**: `POST /plan/core?override=true {grow_sp500}` -> changed from
+`inc_high_yield` (inside the 30-day gate, override recorded). Nothing traded: 5 positions, NAV 20,154.66, cash 1,248.55.
+Today then showed what the offline replay predicted: `rec_095ddd` "Bring your core back to S&P 500 Index" (held for the
+ticket; cost 1.64 = tax 0.60 + spread 1.04), the plan asking for SPY at 40.3%, no card trimming SPY -- and BACKLOG C48
+live (`rec_ce5822` sends the idle cash to JEPI, "at plan weight (0.0% of the book)") plus a VXUS idea funded from HYG.
+Owner advised to accept the realign only.
 
 ## PR 181 -- The losses 2026's earlier sells never recorded, and the tax they refund (D165)
 
