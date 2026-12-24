@@ -80,8 +80,14 @@ remove a held sleeve; a failing or unmeasured NEW sleeve is refused with nothing
 passing one is added; the list carries every verdict; the card shows it. Gate: full suite on local Postgres 16 (Python
 3.13), two shards: 3,279 passed, 7 failed, none from this change (the same seven as PR 182-184). ruff 0.15.22 clean.
 
-**Smoke.** `scripts/smoke/smoke-pr185-admission-gate.ps1` (read-only). **Pending**: run with `-Sha` after the push and one
-`POST /plan/optimizer/refresh`.
+**Smoke.** `scripts/smoke/smoke-pr185-admission-gate.ps1` (read-only). **Production `1460124`: PASS 12/0/0** after one
+`POST /plan/optimizer/refresh` (Thu 2026-12-24 ~21:45 Israel; the same checks run from Python against production, the
+.ps1 itself not executed). Read live: 21 strategies, 7 pass (the six leveraged rules and QQQ, every one with the
+shrinking-edge warning), 14 fail, none unmeasured; the owner's sleeves 35 / 24 untouched. The re-solved review (19:42
+UTC) offers "Add 3x Nasdaq Trend to Cash at 35%", "Add 3x Nasdaq Trend with a Volatility Brake at 15%" and "Remove
+the Quality Momentum 5 sleeve" -- no blocked add.
+**Seen, not explained (BACKLOG C49):** that first option sizes a single-TQQQ sleeve at 35% while PR 184 manages one 3x
+fund to 15%. Whether the reviewer's scores use the capped weight or the chosen one is not checked.
 
 ## PR 184 -- A cap on each 2x/3x fund: 15% for a 3x fund, 22.5% for a 2x fund (D168)
 
