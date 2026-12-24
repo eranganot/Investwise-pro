@@ -429,7 +429,7 @@ async def apply_gate(session, user, cards: list[dict], *, now: datetime | None =
                       for x in (r.legs or []))
         from app.services import drawdown_budget, plan_versions
         wrote = await plan_versions.observe(session, user) is not None
-        # PR 180.2 (D163): the book's guard sits at 75% of the drawdown budget.
+        # PR 180.2 (D163) / PR 183 (D167): the book's guard sits at the drawdown hard limit.
         wrote = (await drawdown_budget.sync_guard(session, user) is not None) or wrote
         if wrote:
             # PR 180.2 fix: GET /recommendations commits only when a card is newly sighted

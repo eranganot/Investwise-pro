@@ -109,10 +109,11 @@ async def test_the_card_says_the_book_is_over_its_budget(own_session):
             user = await ensure_superadmin(s)
         cards = await bo._review_card(s, user, r, {VOL: 35.0})
     c = cards[0]
-    assert c["title"] == "Your book's worst fall (38.5%) is over your 20% drawdown budget"
+    # PR 183 (D167): `budget` here is the hard limit; the words say "limit".
+    assert c["title"] == "Your book's worst fall (38.5%) is over your 20% drawdown limit"
     assert c["severity"] == "HIGH"
-    assert "the budget comes before the goal" in c["why"]
-    assert "Not offered, because they break the budget" in c["why"]
+    assert "past the limit it comes first" in c["why"]
+    assert "Not offered, because they break the limit" in c["why"]
     assert "1.8 points of goal chance at a worst fall of 41%" in c["why"]
     assert c["apply"]["ranked"][0]["worst_fall_at_bar_pct"] == 31.0
 

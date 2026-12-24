@@ -224,6 +224,11 @@
   must fail on HEAD. Validate the instrument before believing the number.
 - **D36 · 2026-10-07 (PR 104c.1) · `conftest.py` fails the run on any unregistered skip; caches have TTL settings tests can zero.**
 - **D37 · 2026-10-05 (PR 94) · CI cancels duplicate runs for the same SHA.**
+- **D167 · 2026-12-24 (PR 183) · The drawdown limit has two levels: a warning from 20%, a hard limit above 35%.**
+  Owner, 2026-12-24. Replaces D164 (a hard 20%) and the guard level of D163 (75% of the budget). The reviewer, the
+  resize gate and the retune's refusal judge against 35; 20 only warns. The book's guard fires at the hard limit
+  itself: a de-risk at 15% or at 26% would be a sale inside the band the owner asked to be a warning, and would sell
+  the index near the bottom of an ordinary fall (SPY's worst in ten years: 33.7%). Measured from 2026-12-07, as before.
 - **D166 · 2026-12-24 (PR 182) · Beat SPY first, 30%/yr second, the drawdown limit third; the index is the core.**
   Owner, 2026-12-24, after the review of 16 Aug - 22 Dec. Reverses the order of D155 ("the drawdown budget wins over
   the 30%/yr goal"). Decided with it: the drawdown limit becomes a warning from 20% to 35% and a hard limit above 35%

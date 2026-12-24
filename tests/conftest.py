@@ -110,10 +110,10 @@ def _ticket_open_always():
     # PR 180.2: no drawdown budget -- it would arm a book guard for every test user and move
     # every guard test's high to "today". `test_pr180_2_drawdown_budget.py` turns it on.
     from app.services import drawdown_budget as _ddb
-    saved_budget = _ddb.BUDGET_PCT
-    _ddb.BUDGET_PCT = 0.0
+    saved_budget, saved_limit = _ddb.BUDGET_PCT, _ddb.LIMIT_PCT
+    _ddb.BUDGET_PCT, _ddb.LIMIT_PCT = 0.0, 0.0      # PR 183: neither level, for the same reason
     yield
-    _ddb.BUDGET_PCT = saved_budget
+    _ddb.BUDGET_PCT, _ddb.LIMIT_PCT = saved_budget, saved_limit
     _rec.REALIGN_STEP_PCT, trade_ticket.STOP_RETUNE_DAYS = saved_step, saved_stops
     plan_versions.MIN_DAYS = saved_days
     for n, v in saved.items():

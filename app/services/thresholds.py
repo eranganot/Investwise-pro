@@ -150,11 +150,16 @@ SPEC: dict[str, tuple[str, str, float, float]] = {
                          "after your plan changes or once this many days have passed since a card last changed one. "
                          "A card that adds a missing stop is never held. 0 = no minimum.",
                          0.0, 365.0),
-    # PR 180.2 (D163): beside the goal, and it wins over the goal when they conflict.
-    "drawdown_budget_pct": ("Drawdown budget (% fall from a high)",
-                            "The deepest fall from a high you accept, measured from the day the budget began. "
-                            "Your book's drawdown guard fires its de-risk card at 75% of it. 0 = no budget.",
+    # PR 180.2 (D163) / PR 183 (D167): two levels. The first warns, the second is the hard limit.
+    "drawdown_budget_pct": ("Drawdown warning level (% fall from a high)",
+                            "Above this fall from a high (measured from the day it began) the app warns you. "
+                            "Nothing is refused or sold because of it. 0 = no warning.",
                             0.0, 60.0),
+    "drawdown_limit_pct": ("Drawdown hard limit (% fall from a high)",
+                           "The deepest fall you accept. No change that would end past it is offered, a book "
+                           "past it is brought back first, and your book's drawdown guard fires its de-risk "
+                           "card at it. Never below the warning level. 0 = no hard limit.",
+                           0.0, 80.0),
 }
 
 # List settings: one to four values, each inside the bounds.
@@ -200,6 +205,7 @@ def defaults(plan=None) -> dict:
             "realign_step_pct": rec.REALIGN_STEP_PCT,
             "stop_retune_days": tt.STOP_RETUNE_DAYS,
             "drawdown_budget_pct": _db.BUDGET_PCT,
+            "drawdown_limit_pct": _db.LIMIT_PCT,
             "rearm_after_days": REARM_AFTER_DAYS,
             "concentration_cap_pct": round(_row["concentration_cap"] * 100.0, 2),
             "sleeve_drift_band_pts": rec.SLEEVE_DRIFT_BAND_PCT,

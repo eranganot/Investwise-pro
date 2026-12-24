@@ -1,6 +1,6 @@
 # InvestWise Pro — Status
 
-_Last updated: 2026-12-24 by Claude (PR 182: the S&P 500 as a core, D166; PR 181: the losses 2026's earlier sells never recorded, D165; PR 180.3: the drawdown budget is the optimiser's hard limit, D164 -- the trade-quality plan is complete; PR 180.2: drawdown budget from its start, the guard at 75%, D163; PR 180.1: worst fall and chance to beat SPY on every option, D162; PR 179.2: realign in steps, the switch not budget-blocked, stop widths monthly, D161; PR 179.1: plan versions on every path, one change a month, switching cost, D160; PR 179.0: plan_versions migration alone, D160; PR 178: what a trade costs, a quarterly turnover budget, the family track record, bands at the tuner's width, D159; PR 177b: one Accept for the weekly ticket; PR 177: urgent now, routine on a weekly ticket, D158; PR 176.3: one accept, one rebuilt decision; PR 176.2: the decision journal and "Did it work?", D157; PR 176.1: losses offset gains in the tax year, D156; PR 176.0: migration 0031 alone; PR 175: the account chart's SPY line is in shekels, D154; the trade-quality plan, D155). Last product PR: **177b**. **Active plan:** [`docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md`](docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md) (PR 175-180; next PR 176). How to work: [`docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md`](docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md) §0-§1. Sleeve plan [`docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md`](docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md): **complete** (PR 131-136b); follow-ups in BACKLOG P14-P19, O6, V3, C15-C17. 2026-10-22 review: PR 139-148 plan in the review doc. Gate until GitHub Actions minutes reset on 2026-11-01: full suite on local SQLite and local Postgres (Python 3.12), ruff on app and tests, and the PR's smoke against a locally served build; then the same smoke on production after deploy._
+_Last updated: 2026-12-24 by Claude (PR 183: drawdown warning from 20%, hard limit above 35%, D167; PR 182: the S&P 500 as a core, D166; PR 181: the losses 2026's earlier sells never recorded, D165; PR 180.3: the drawdown budget is the optimiser's hard limit, D164 -- the trade-quality plan is complete; PR 180.2: drawdown budget from its start, the guard at 75%, D163; PR 180.1: worst fall and chance to beat SPY on every option, D162; PR 179.2: realign in steps, the switch not budget-blocked, stop widths monthly, D161; PR 179.1: plan versions on every path, one change a month, switching cost, D160; PR 179.0: plan_versions migration alone, D160; PR 178: what a trade costs, a quarterly turnover budget, the family track record, bands at the tuner's width, D159; PR 177b: one Accept for the weekly ticket; PR 177: urgent now, routine on a weekly ticket, D158; PR 176.3: one accept, one rebuilt decision; PR 176.2: the decision journal and "Did it work?", D157; PR 176.1: losses offset gains in the tax year, D156; PR 176.0: migration 0031 alone; PR 175: the account chart's SPY line is in shekels, D154; the trade-quality plan, D155). Last product PR: **177b**. **Active plan:** [`docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md`](docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md) (PR 175-180; next PR 176). How to work: [`docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md`](docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md) §0-§1. Sleeve plan [`docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md`](docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md): **complete** (PR 131-136b); follow-ups in BACKLOG P14-P19, O6, V3, C15-C17. 2026-10-22 review: PR 139-148 plan in the review doc. Gate until GitHub Actions minutes reset on 2026-11-01: full suite on local SQLite and local Postgres (Python 3.12), ruff on app and tests, and the PR's smoke against a locally served build; then the same smoke on production after deploy._
 
 **What this file is:** the changelog. Newest first, one `## PR NN — …` entry per shipped PR, covering what changed, why,
 how it was verified (tests, smoke result with SHA, QA), and what is still broken on purpose. Add an entry every time you ship.
@@ -37,6 +37,44 @@ how it was verified (tests, smoke result with SHA, QA), and what is still broken
   - Rotate the GitHub PAT and the Railway token.
 
 ---
+
+## PR 183 -- A drawdown warning from 20% and a hard limit above 35% (D167)
+
+**Owner, 2026-12-24:** "do both: more than 35% --> hard limit; between 20%-35% --> warning", after ranking beat-SPY
+first and the drawdown limit third (D166). Live the same afternoon (`rec_4d1d04`): "Your book's worst fall (25.6%) is
+over your 20% drawdown budget", four options, each cutting the sleeves to get back under 20, the "best measured" one
+taking the goal chance to 0%.
+
+**Why the hard 20% had to go -- PROVEN (the app's own backtests, read 2026-12-23).** SPY's worst fall over the ten
+years is 33.72%. A hard limit at 20 ranks "back inside 20" above everything (D164), so with the index as the core
+(PR 182) the reviewer's first advice is to hold less of the index.
+
+**What changes.**
+- Two levels. `drawdown_budget_pct` (20) is the WARNING level: screens say so, nothing is ranked, refused or sold by
+  it. `drawdown_limit_pct` (35, new setting) is the HARD limit: `_judge_budget`, `breaks_budget` and the retune's
+  refusal all judge against it. A limit under the warning is read as the warning; 0 = none.
+- **The book's guard fires AT the limit (35%), not at 75% of the budget (15%).** It is the one card here that sells;
+  firing it inside the band the owner asked to be a warning would be a hard action in a warning zone. `sync_guard`
+  moves the rule on the next Today load and records it in the rule history. *This is the one judgement call in the
+  PR -- flagged to the owner.*
+- The review card: past the limit the title is "... is over your 35% drawdown limit" (HIGH); in the band the title is
+  the ordinary one and the why says "above your 20% warning level, inside your 35% hard limit. A warning only".
+- A review stored before this build was ranked under the hard 20 and is NOT shown; the next solve (04:10 UTC, or a
+  refresh) is judged by the tiers (`review.tiered`).
+- `/plan` `drawdown_budget`: `limit_pct` and `zone` (inside / warning / over) beside `pct`; the Plan chips say
+  "warning 20% - limit 35%" and "above your 20% warning" when the book is. `sw.js` iw-v86.
+- Not in this PR (BACKLOG SP): a Today heads-up the day the book's ACTUAL fall enters the warning band (the Plan chip
+  says it; no card does yet).
+
+**Tests.** `test_pr183_drawdown_tiers.py` (8): the three zones; a limit under the warning; both are settings; inside
+the band the reviewer ranks by the goal (the live 25.6% book: the sleeve-cutting option is not offered, a deeper one
+inside 35 is, one past 35 never); a resize is refused only past the limit; the card's words in the band and past the
+limit; an old review is not shown. `test_pr180_2` / `test_pr180_3` re-pinned to the limit (guard 35, the words).
+Gate: full suite on local Postgres 16 (Python 3.13), two shards: 3,261 passed, 7 failed, none from this change (the same
+seven as PR 182); the two settings-count checks re-pinned to 47 and re-run green. ruff 0.15.22 clean.
+
+**Smoke.** `scripts/smoke/smoke-pr183-drawdown-tiers.ps1` (read-only). **Pending**: run with `-Sha` after the push, then one
+`POST /plan/optimizer/refresh` (stores scores; changes nothing in the book) so the review is solved under the tiers.
 
 ## PR 182 -- The S&P 500 as a core: the benchmark itself, held (D166)
 
