@@ -81,10 +81,13 @@ wheel: the two pin checks pass once the pins are installed, the push job's impor
 `test_a_sleeve_cap_follows_the_plan.py` that fail the same way on `5c45296` in this shard order and pass alone (41 of
 42 with the change and without) -- an order dependence, BACKLOG V5. ruff 0.15.22 clean.
 
-**Smoke.** `scripts/smoke/smoke-pr181-tax-loss-baseline.ps1` (read-only). **Pending**: run with `-Sha` after the push; then the owner-approved
-`POST /portfolio/tax/loss-baseline {confirm: true}` is made once and the smoke run again. Dry run from production's
-GETs, 2026-12-24 07:55 Israel: 482 sells without a gain; account 4,674.43, true 297.13, unrecorded loss 4,377.30;
-charged 1,168.61, owed 74.28, refund 1,094.33; NAV 19,036.50 -> 20,130.83.
+**Smoke.** `scripts/smoke/smoke-pr181-tax-loss-baseline.ps1` (read-only). **Production `0c93036`: PASS 12/0/1 before the
+correction, PASS 11/0/0 after** (Thu 2026-12-24 ~14:30 Israel; the same checks run from Python against production --
+no PowerShell where the session runs; the .ps1 itself has not been executed). Preview on the live build: 482 sells
+without a gain; account 4,674.43, true 297.13, unrecorded loss 4,377.30; charged 1,168.61, owed 74.28, refund 1,094.33.
+**Applied 2026-12-24 12:29:57 UTC on the owner's approval** (`POST ... {confirm: true}`): one `tax_loss_baseline` leg
+(-4,377.30, value 0, tax 0) and one `tax_offset` leg (-1,094.33). Cash 154.22 -> 1,248.55, NAV 19,036.50 -> 20,130.83,
+5 positions unchanged, flows 0, Today not degraded; a second POST is refused (already recorded).
 
 ## PR 180.3 -- The optimiser treats the drawdown budget as a hard limit and shows what breaking it buys (D164)
 
