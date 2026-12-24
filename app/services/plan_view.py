@@ -344,7 +344,11 @@ async def sleeves_view(session, user) -> dict:
         _lev = {"ceiling_pct": _lc.ceiling_pct(),
                 "chosen_pct": round(100.0 * sum(v for k, v in _raw.items() if _lc.is_geared(k)), 2),
                 "managed_pct": round(100.0 * sum(v for k, v in _capd.items() if _lc.is_geared(k)), 2),
-                "cut_pct": {k: round(100.0 * v, 2) for k, v in _cut.items()}}
+                "cut_pct": {k: round(100.0 * v, 2) for k, v in _cut.items()},
+                # PR 184: each 2x/3x fund's own cap, for the funds the sleeves ask for.
+                "fund_cap_pct": {k.upper(): _lc.fund_cap_pct(k) for k, v in _raw.items()
+                                 if _lc.is_geared(k) and _lc.fund_cap_pct(k) is not None and float(v or 0) > 0},
+                "fund_cap_3x_pct": _lc.fund_cap_pct("TQQQ")}
     except Exception:  # noqa: BLE001 -- the sleeve table must still render
         logger.warning("leveraged ceiling unavailable for the sleeves view", exc_info=True)
     # PR 151: which sleeve legs a stop hold blocks, so My mix can say "on hold"

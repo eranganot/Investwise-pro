@@ -224,6 +224,12 @@
   must fail on HEAD. Validate the instrument before believing the number.
 - **D36 · 2026-10-07 (PR 104c.1) · `conftest.py` fails the run on any unregistered skip; caches have TTL settings tests can zero.**
 - **D37 · 2026-10-05 (PR 94) · CI cancels duplicate runs for the same SHA.**
+- **D168 · 2026-12-24 (PR 184) · No single 2x/3x fund past 15% of the book (a 2x fund 22.5%); the 70% ceiling on all
+  of them stays.** Owner, 2026-12-24, on a replay of 30 Sep - 23 Oct at 10 / 15 / 20% (-3.7 / -6.4 / -8.8% against
+  -12.7% uncapped): 10 leaves leverage too small for the 30%/yr goal, 20 still lets one fund cost about 9 points in a
+  month. Scaled by leverage so a 2x and a 3x fund carry the same exposure (45% of the book). A sleeve larger than its
+  fund's cap keeps its size; the part above the cap is managed in the core (D125's mechanism). Two like funds still
+  add up (SOXL and TQQQ at 15% each): the same-bet rule is what is meant to catch that -- to check (BACKLOG SP).
 - **D167 · 2026-12-24 (PR 183) · The drawdown limit has two levels: a warning from 20%, a hard limit above 35%.**
   Owner, 2026-12-24. Replaces D164 (a hard 20%) and the guard level of D163 (75% of the budget). The reviewer, the
   resize gate and the retune's refusal judge against 35; 20 only warns. The book's guard fires at the hard limit

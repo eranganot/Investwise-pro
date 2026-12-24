@@ -55,6 +55,11 @@ SPEC: dict[str, tuple[str, str, float, float]] = {
     "leveraged_ceiling_pct": ("Largest 2x/3x share of the book (%)",
                               "No app buy takes the 2x/3x funds (TQQQ, SOXL, UPRO, ...) past this share of the "
                               "book; above it, Today offers a trim. 0 = no ceiling.", 0.0, 100.0),
+    # PR 184 (D168, owner 2026-12-24: 15%, a 2x fund 22.5%): no single 2x/3x fund past this.
+    "leveraged_fund_cap_pct": ("Largest share of the book in ONE 3x fund (%)",
+                               "No app buy takes a single 3x fund past this share of the book, and a sleeve's "
+                               "3x fund is managed to it (the rest of the sleeve is managed in your core). A 2x "
+                               "fund may be 1.5 times this: the same exposure. 0 = no cap per fund.", 0.0, 100.0),
     # C18 (owner, 2026-10-23): switched-off protection comes back on by itself.
     "rearm_after_days": ("Re-arm switched-off protection after (days)",
                          "A stop, trailing stop, profit-protect, trend break or drawdown guard that has been off "
@@ -189,12 +194,13 @@ def defaults(plan=None) -> dict:
     from app.services.advanced_rules import DERISK_FRACTION, REARM_GAP_PTS
     from app.services.plan_service import RISK_CAPS
     _row = RISK_CAPS.get(getattr(plan, "risk_tolerance", None) or "Medium", RISK_CAPS["Medium"])
-    from app.services.leveraged_ceiling import CEILING_PCT
+    from app.services.leveraged_ceiling import CEILING_PCT, FUND_CAP_3X_PCT
     from app.services.rules_service import REARM_AFTER_DAYS
     from app.services import trade_ticket as tt
     from app.services import drawdown_budget as _db
     from app.services import plan_versions as _pv
     return {"leveraged_ceiling_pct": CEILING_PCT,
+            "leveraged_fund_cap_pct": FUND_CAP_3X_PCT,
             "ticket_weekday": tt.TICKET_WEEKDAY,
             "ticket_hour": tt.TICKET_HOUR,
             "ticket_open_hours": float(tt.TICKET_OPEN_HOURS),

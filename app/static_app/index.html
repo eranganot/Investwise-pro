@@ -3228,7 +3228,7 @@ function sleevePanel(){
          ${gap.toFixed(1)} points of your book are set to a strategy that is not holding it yet.
        </div>` : "";
   const lcNote=(LC&&lcCut>=0.05)
-    ? `<div class="mk" style="margin-top:4px">Your 2x/3x funds are set to ${(+LC.chosen_pct).toFixed(1)}% of the book; your ceiling is ${LC.ceiling_pct}%, so they are managed to ${(+LC.managed_pct).toFixed(1)}% and the other ${lcCut.toFixed(1)} points are managed in the core. The ceiling is on the Card-thresholds sheet.</div>` : "";
+    ? `<div class="mk" style="margin-top:4px">Your 2x/3x funds are set to ${(+LC.chosen_pct).toFixed(1)}% of the book; ${LC.fund_cap_3x_pct?`one 3x fund may be at most ${LC.fund_cap_3x_pct}% of it (a 2x fund ${(+LC.fund_cap_3x_pct*1.5)}%) and `:""}your ceiling for all of them is ${LC.ceiling_pct}%, so they are managed to ${(+LC.managed_pct).toFixed(1)}% and the other ${lcCut.toFixed(1)} points are managed in the core. Both limits are on the Card-thresholds sheet.</div>` : "";
   return `<div class="card" style="margin-bottom:10px;border-left:3px solid var(--blue)">
       <div class="nm">${heading}</div>
       ${shortfall}${lcNote}

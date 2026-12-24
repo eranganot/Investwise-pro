@@ -12,10 +12,29 @@ default 44; 0 = no ceiling), and one arithmetic every buyer shares:
   * a planner CLIPS its 2x/3x legs to the headroom (`clip_legs`);
   * the book writer REFUSES an app buy that would cross it (`OverCeiling`), the
     backstop for any buyer that forgot -- your own Holdings > Add is not refused.
+
+PR 184 (D168, owner 2026-12-24: 15% for a 3x fund, 22.5% for a 2x fund) -- a cap on EACH
+fund beside the ceiling on all of them. The ceiling was 70% when SOXL stood at 36% of the
+book and fell 43% in three weeks (30 Sep - 23 Oct 2026): the total was never the problem,
+one fund was. Replayed on the book's own daily holdings, a 15% cap per fund turns that
+stretch from -12.7% into -6.4%.
+
+One number, `leveraged_fund_cap_pct` (the cap for a 3x fund; a 2x fund gets the same
+EXPOSURE, so 1.5 times the share; 0 = no cap per fund), enforced where the ceiling is:
+
+  * the PLAN: `cap_targets` clips each 2x/3x target to its fund's cap first, then scales to
+    the ceiling. The sleeve keeps the size you chose; what is cut is managed in the core;
+  * the book writer REFUSES an app buy that would take one fund past its cap (`assert_within`);
+  * Today drops or clips a buy that would (`filter_cards`).
+A fund that RALLIES past its cap is brought back by its sleeve's drift band (its target is
+the capped one); there is no separate trim card for it.
 """
 from __future__ import annotations
 
 CEILING_PCT = 44.0
+FUND_CAP_3X_PCT = 15.0       # PR 184: the largest share of the book in ONE 3x fund
+#: The 2x funds in `strategy_profile.GEARED`; every other one there is 3x (or -3x).
+TWO_X = frozenset({"QLD", "SSO", "UBT", "UGL", "ERX"})
 #: A buy may land this far over before it is refused: prices move between a plan and its Accept.
 TOLERANCE_PTS = 0.5
 
@@ -32,6 +51,42 @@ def geared() -> frozenset:
 
 def is_geared(ticker: str | None) -> bool:
     return (ticker or "").upper() in geared()
+
+
+def leverage_of(ticker: str | None) -> float:
+    tk = (ticker or "").upper()
+    if tk not in geared():
+        return 1.0
+    return 2.0 if tk in TWO_X else 3.0
+
+
+def fund_cap_pct(ticker: str | None) -> float | None:
+    """The largest share of the book (%) ONE 2x/3x fund may be: the setting for a 3x fund,
+    1.5 times it for a 2x fund (the same exposure). None for a plain fund or with no cap."""
+    if not is_geared(ticker):
+        return None
+    from app.services import thresholds
+    c3 = float(thresholds.get("leveraged_fund_cap_pct", FUND_CAP_3X_PCT) or 0.0)
+    if c3 <= 0:
+        return None
+    return round(c3 * 3.0 / leverage_of(ticker), 4)
+
+
+def fund_room_ils(nav: float, held_ils: dict[str, float], ticker: str) -> float | None:
+    """ILS of this one fund the book may still buy; None when it has no cap."""
+    c = fund_cap_pct(ticker)
+    if c is None or not nav or nav <= 0:
+        return None
+    return max(0.0, c / 100.0 * float(nav) - float((held_ils or {}).get((ticker or "").upper(), 0.0) or 0.0))
+
+
+def fund_refusal(ticker: str, held: float, buy_ils: float, nav: float) -> str:
+    c = fund_cap_pct(ticker)
+    now = 100.0 * held / nav if nav else 0.0
+    after = now + (100.0 * buy_ils / nav if nav else 0.0)
+    return (f"{ticker} is a {leverage_of(ticker):g}x fund: it is {now:.1f}% of the book, and this buy would take "
+            f"it to {after:.1f}%, over your {c:g}% cap on one {leverage_of(ticker):g}x fund. Change the cap on "
+            f"the Card-thresholds sheet to buy it.")
 
 
 def geared_value(held_ils: dict[str, float]) -> float:
@@ -102,13 +157,19 @@ async def assert_within(session, user, buys: dict[str, float],
     from app.services.intake_service import list_positions
     rows = await list_positions(session, user)
     nav, held = book_nav_ils(rows), _held_from_rows(rows)
+    tol = TOLERANCE_PTS / 100.0 * nav
     room = headroom_ils(nav, held)
-    if room is None:
-        return
     total = sum(g.values()) - sum(float(v or 0.0) for k, v in (sells or {}).items() if is_geared(k))
-    if total > room + TOLERANCE_PTS / 100.0 * nav:
+    if room is not None and total > room + tol:
         tk = max(g, key=g.get)
         raise OverCeiling(refusal(tk, share_pct(nav, held), total, nav))
+    # PR 184: and no ONE fund past its own cap (a sale of the same fund in the trade is netted).
+    sold = {k.upper(): float(v or 0.0) for k, v in (sells or {}).items()}
+    for tk, amt in sorted(g.items(), key=lambda kv: -kv[1]):
+        fr = fund_room_ils(nav, held, tk)
+        net = amt - sold.get(tk, 0.0)
+        if fr is not None and net > fr + tol:
+            raise OverCeiling(fund_refusal(tk, held.get(tk, 0.0), net, nav))
 
 
 class OverCeiling(Exception):
@@ -129,21 +190,28 @@ _bind()
 # ---- The plan (C24) -----------------------------------------------------------
 
 def cap_targets(targets: dict[str, float]) -> tuple[dict[str, float], dict[str, float]]:
-    """Sleeve targets ({ticker: share of NAV}) with the 2x/3x ones scaled down, pro rata,
-    to the ceiling. Returns (capped, cut per ticker). What is cut is not re-assigned
-    here: the core is the remainder of the sleeves (`book_target.compose`), so the
-    excess lands in the core by construction."""
+    """Sleeve targets ({ticker: share of NAV}) with the 2x/3x ones brought inside the limits:
+    each first clipped to its own fund cap (PR 184), then all scaled down, pro rata, to the
+    ceiling. Returns (capped, cut per ticker). What is cut is not re-assigned here: the core
+    is the remainder of the sleeves (`book_target.compose`), so the excess lands in the core
+    by construction."""
+    out = dict(targets or {})
+    cut: dict[str, float] = {}
+    for k, v in list(out.items()):
+        cap = fund_cap_pct(k)
+        v = float(v or 0.0)
+        if cap is not None and v > cap / 100.0 + 1e-9:
+            out[k] = cap / 100.0
+            cut[k.upper()] = round(v - cap / 100.0, 6)
     c = ceiling_pct()
-    g = {k: float(v or 0.0) for k, v in (targets or {}).items() if is_geared(k) and float(v or 0.0) > 0}
+    g = {k: float(v or 0.0) for k, v in out.items() if is_geared(k) and float(v or 0.0) > 0}
     tot = sum(g.values())
     if c <= 0 or tot <= c / 100.0 + 1e-9:
-        return dict(targets or {}), {}
+        return out, cut
     f = (c / 100.0) / tot
-    out = dict(targets)
-    cut = {}
     for k, v in g.items():
         out[k] = v * f
-        cut[k.upper()] = round(v - v * f, 6)
+        cut[k.upper()] = round(cut.get(k.upper(), 0.0) + v - v * f, 6)
     return out, cut
 
 
@@ -164,8 +232,11 @@ def filter_cards(recs: list[dict], nav: float, held_ils: dict[str, float],
     planned (`strategy_service`), so its card already quotes the clipped plan.
     Returns (cards, hidden) where `hidden` is [{id, title, reason}]."""
     room = headroom_ils(nav, held_ils)
-    if room is None:
+    from app.services import thresholds as _thr
+    if room is None and float(_thr.get("leveraged_fund_cap_pct", FUND_CAP_3X_PCT) or 0.0) <= 0:
         return recs, []
+    if room is None:
+        room = float("inf")                      # no ceiling on the total: only the fund caps bind
     tol = TOLERANCE_PTS / 100.0 * (nav or 0.0)
     kept, hidden = [], []
     for r in recs:
@@ -173,8 +244,13 @@ def filter_cards(recs: list[dict], nav: float, held_ils: dict[str, float],
         k = ap.get("kind")
         if k in _BUY_KINDS and is_geared(ap.get("ticker")):
             amt = float(r.get("est_amount") or ap.get("amount_ils") or 0.0)
-            if amt > room + tol:
-                reason = refusal(str(ap.get("ticker")).upper(), share_pct(nav, held_ils), amt, nav)
+            tk_ = str(ap.get("ticker")).upper()
+            fr = fund_room_ils(nav, held_ils, tk_)                       # PR 184
+            over_fund = fr is not None and amt > fr + tol
+            if amt > room + tol or over_fund:
+                reason = (fund_refusal(tk_, float(held_ils.get(tk_, 0.0) or 0.0), amt, nav)
+                          if over_fund and not amt > room + tol
+                          else refusal(tk_, share_pct(nav, held_ils), amt, nav))
                 if str(r.get("id", "")).startswith("rule_"):
                     r["why"] = f"{r.get('why') or ''} {reason}".strip()
                     r.setdefault("meta", {})["over_leveraged_ceiling"] = True
@@ -184,7 +260,19 @@ def filter_cards(recs: list[dict], nav: float, held_ils: dict[str, float],
                 continue
             room = max(0.0, room - amt)
         elif k == "redeploy_cash":
-            legs, clipped = clip_legs(list(ap.get("legs") or []), room, min_leg=min_trade, key="amount_ils")
+            legs0, fund_clip = [], 0.0
+            for x in list(ap.get("legs") or []):                         # PR 184: each fund to its own cap
+                fr = fund_room_ils(nav, held_ils, x.get("ticker")) if is_geared(x.get("ticker")) else None
+                amt = float(x.get("amount_ils") or 0.0)
+                if fr is not None and amt > fr + tol:
+                    fund_clip += amt - fr
+                    if fr >= max(min_trade, 0.01):
+                        legs0.append({**x, "amount_ils": round(fr, 2), "clipped_by_ceiling": True})
+                    continue
+                legs0.append(x)
+            legs, clipped = clip_legs(legs0, (None if room == float("inf") else room), min_leg=min_trade,
+                                      key="amount_ils")
+            clipped = round(clipped + fund_clip, 2)
             if clipped > 0:
                 if sum(float(x.get("amount_ils") or 0.0) for x in legs) < min_trade:
                     hidden.append({"id": r.get("id"), "title": r.get("title"),
