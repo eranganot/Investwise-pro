@@ -74,8 +74,11 @@ already at the cap; the solver's bound for a new 3x sleeve is 15 while a held 35
 held sleeve is scored past its cap and not otherwise. Gate: full suite on local Postgres 16 (Python 3.13), two shards:
 3,286 passed, 7 failed, none from this change (the same seven as PR 182-185). ruff 0.15.22 clean.
 
-**Smoke.** `scripts/smoke/smoke-pr186-reviewer-inside-the-fund-cap.ps1` (read-only). **Pending**: run with `-Sha` after the push
-and one `POST /plan/optimizer/refresh`.
+**Smoke.** `scripts/smoke/smoke-pr186-reviewer-inside-the-fund-cap.ps1` (read-only). **Production `66dad6b`: PASS 9/0/0** after
+one `POST /plan/optimizer/refresh` (Fri 2026-12-25 ~09:15 Israel; the same checks run from Python against production,
+the .ps1 itself not executed). The review re-solved at 07:08 UTC offers "Add 3x Nasdaq Trend to Cash at 15%" and "Add
+Trend-Filtered Leveraged Nasdaq at 15%" (goal chance 1.7% / 1.6%, worst fall 32.7% / 33.0%) -- was 35% the evening
+before; the why names 2x Gold Trend as scored at its chosen 35%. Caps 15 / 70, sleeves 35 / 24, gate on, not degraded.
 
 ## PR 185 -- The admission gate: a strategy takes NEW money only if it beats SPY after tax (D169)
 
