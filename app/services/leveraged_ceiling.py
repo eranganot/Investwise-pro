@@ -72,6 +72,31 @@ def fund_cap_pct(ticker: str | None) -> float | None:
     return round(c3 * 3.0 / leverage_of(ticker), 4)
 
 
+def sleeve_cap_pct(strategy_id: str, others: dict[str, float] | None = None) -> float | None:
+    """PR 186 (C49): the largest size (% of the book) at which a sleeve's 2x/3x funds all stay
+    inside their own caps -- `fund cap / the fund's weight in the sleeve`, the smallest over
+    its geared funds. `others` ({strategy id: %}) are sleeves beside it: what they already ask
+    of the same fund is taken off first (two TQQQ sleeves share one 15%). None for a sleeve
+    with no 2x/3x fund, or with no cap per fund."""
+    from app.services import strategy_catalog
+    e = strategy_catalog.get(strategy_id) or {}
+    w = {k.upper(): float(v or 0.0) for k, v in (e.get("weights") or {}).items() if is_geared(k) and float(v or 0) > 0}
+    out = None
+    for tk, wt in w.items():
+        cap = fund_cap_pct(tk)
+        if cap is None:
+            continue
+        used = 0.0
+        for sid, pct in (others or {}).items():
+            if sid == strategy_id:
+                continue
+            ow = ((strategy_catalog.get(sid) or {}).get("weights") or {})
+            used += float(pct or 0.0) * float(next((v for k, v in ow.items() if k.upper() == tk), 0.0) or 0.0)
+        room = max(0.0, cap - used) / wt
+        out = room if out is None else min(out, room)
+    return None if out is None else round(out, 4)
+
+
 def fund_room_ils(nav: float, held_ils: dict[str, float], ticker: str) -> float | None:
     """ILS of this one fund the book may still buy; None when it has no cap."""
     c = fund_cap_pct(ticker)

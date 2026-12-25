@@ -552,7 +552,13 @@ def goal_solve(prep: dict, *, sleeves_pct: dict[str, float], core_basket: dict[s
     free = np.array([True] * (k + 1) + [False])
     fixed = np.zeros(k + 2)
     fixed[-1] = cash
-    upper = np.append(np.maximum(now_s, sleeve_cap_pct / 100.0), [1.0, 0.0])
+    # PR 186 (C49): a sleeve is never sized past what its 2x/3x fund may be held at (PR 184) --
+    # the plan would manage the fund to its cap and the rest in the core, so a bigger size is
+    # a book the app will not hold. Today's size stays reachable (shrinking is its own card).
+    from app.services import leveraged_ceiling as _lcc
+    _fund_caps = np.array([(_lcc.sleeve_cap_pct(s_, sleeves_pct) if _lcc.sleeve_cap_pct(s_) is not None
+                            else 1e9) for s_ in sleeve_ids]) if k else np.zeros(0)
+    upper = np.append(np.maximum(now_s, np.minimum(sleeve_cap_pct, _fund_caps) / 100.0), [1.0, 0.0])
 
     def book(s):
         return np.concatenate([s, [free_total - s.sum(), cash]])

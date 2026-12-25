@@ -62,6 +62,11 @@ def candidates(current: dict[str, float], corr: dict | None, *, cash_floor_pct: 
         if div.same_bets_for(sid, list(current), corr):
             continue
         size = min(float(e.get("sleeve_pct") or 0.0), room)
+        # PR 186 (C49): never past what its 2x/3x fund may be held at, the sleeves beside it counted.
+        from app.services import leveraged_ceiling as _lc
+        fund_cap = _lc.sleeve_cap_pct(sid, current)
+        if fund_cap is not None:
+            size = min(size, fund_cap)
         if size < 1.0:
             continue
         out.append({"kind": "add", "sleeve": sid, "book": {**current, sid: size}})
@@ -744,6 +749,15 @@ async def _review_card(session, user, r: dict, held: dict) -> list[dict]:
             why += (f" Its worst fall at your bar is {fall:g}%, inside your "
                     + (f"{float(warn):g}% warning level" if warn else f"{float(budget):g}% drawdown limit")
                     + "; no change that would break the limit is offered.")
+    # PR 186 (C49): a held sleeve chosen past its fund's cap is SCORED at the size chosen, and
+    # held at the cap (the rest in the core). Said, because the numbers then overstate it.
+    from app.services import leveraged_ceiling as _lc
+    for _sid, _pct in sorted((held or {}).items()):
+        _cap = _lc.sleeve_cap_pct(_sid)
+        if _cap is not None and float(_pct or 0) > _cap + 0.01:
+            why += (f" {_name(_sid)} is set to {float(_pct):g}% but its fund is held to {_cap:g}% of the book "
+                    f"(the rest in your core): these numbers score it at {float(_pct):g}%, so they overstate "
+                    f"what it adds and what it can lose.")
     ob_rows = rv.get("over_budget") or []
     if budget and ob_rows:
         why += " Not offered, because they break the limit: " + "; ".join(

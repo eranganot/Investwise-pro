@@ -1,6 +1,6 @@
 # InvestWise Pro — Status
 
-_Last updated: 2026-12-24 by Claude (PR 185: the admission gate against SPY, D169; PR 184: a cap on each 2x/3x fund, D168; PR 183: drawdown warning from 20%, hard limit above 35%, D167; PR 182: the S&P 500 as a core, D166; PR 181: the losses 2026's earlier sells never recorded, D165; PR 180.3: the drawdown budget is the optimiser's hard limit, D164 -- the trade-quality plan is complete; PR 180.2: drawdown budget from its start, the guard at 75%, D163; PR 180.1: worst fall and chance to beat SPY on every option, D162; PR 179.2: realign in steps, the switch not budget-blocked, stop widths monthly, D161; PR 179.1: plan versions on every path, one change a month, switching cost, D160; PR 179.0: plan_versions migration alone, D160; PR 178: what a trade costs, a quarterly turnover budget, the family track record, bands at the tuner's width, D159; PR 177b: one Accept for the weekly ticket; PR 177: urgent now, routine on a weekly ticket, D158; PR 176.3: one accept, one rebuilt decision; PR 176.2: the decision journal and "Did it work?", D157; PR 176.1: losses offset gains in the tax year, D156; PR 176.0: migration 0031 alone; PR 175: the account chart's SPY line is in shekels, D154; the trade-quality plan, D155). Last product PR: **177b**. **Active plan:** [`docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md`](docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md) (PR 175-180; next PR 176). How to work: [`docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md`](docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md) §0-§1. Sleeve plan [`docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md`](docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md): **complete** (PR 131-136b); follow-ups in BACKLOG P14-P19, O6, V3, C15-C17. 2026-10-22 review: PR 139-148 plan in the review doc. Gate until GitHub Actions minutes reset on 2026-11-01: full suite on local SQLite and local Postgres (Python 3.12), ruff on app and tests, and the PR's smoke against a locally served build; then the same smoke on production after deploy._
+_Last updated: 2026-12-25 by Claude (PR 186: the reviewer sizes inside the fund cap, C49; PR 185: the admission gate against SPY, D169; PR 184: a cap on each 2x/3x fund, D168; PR 183: drawdown warning from 20%, hard limit above 35%, D167; PR 182: the S&P 500 as a core, D166; PR 181: the losses 2026's earlier sells never recorded, D165; PR 180.3: the drawdown budget is the optimiser's hard limit, D164 -- the trade-quality plan is complete; PR 180.2: drawdown budget from its start, the guard at 75%, D163; PR 180.1: worst fall and chance to beat SPY on every option, D162; PR 179.2: realign in steps, the switch not budget-blocked, stop widths monthly, D161; PR 179.1: plan versions on every path, one change a month, switching cost, D160; PR 179.0: plan_versions migration alone, D160; PR 178: what a trade costs, a quarterly turnover budget, the family track record, bands at the tuner's width, D159; PR 177b: one Accept for the weekly ticket; PR 177: urgent now, routine on a weekly ticket, D158; PR 176.3: one accept, one rebuilt decision; PR 176.2: the decision journal and "Did it work?", D157; PR 176.1: losses offset gains in the tax year, D156; PR 176.0: migration 0031 alone; PR 175: the account chart's SPY line is in shekels, D154; the trade-quality plan, D155). Last product PR: **177b**. **Active plan:** [`docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md`](docs/plans/TRADE_QUALITY_PLAN_2026-12-06.md) (PR 175-180; next PR 176). How to work: [`docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md`](docs/plans/EXECUTION_PLAN_2026-10-23_after-review.md) §0-§1. Sleeve plan [`docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md`](docs/plans/SLEEVE_OVERLAP_PLAN_2026-10-14.md): **complete** (PR 131-136b); follow-ups in BACKLOG P14-P19, O6, V3, C15-C17. 2026-10-22 review: PR 139-148 plan in the review doc. Gate until GitHub Actions minutes reset on 2026-11-01: full suite on local SQLite and local Postgres (Python 3.12), ruff on app and tests, and the PR's smoke against a locally served build; then the same smoke on production after deploy._
 
 **What this file is:** the changelog. Newest first, one `## PR NN — …` entry per shipped PR, covering what changed, why,
 how it was verified (tests, smoke result with SHA, QA), and what is still broken on purpose. Add an entry every time you ship.
@@ -37,6 +37,45 @@ how it was verified (tests, smoke result with SHA, QA), and what is still broken
   - Rotate the GitHub PAT and the Railway token.
 
 ---
+
+## PR 186 -- The reviewer never sizes a sleeve past what its 2x/3x fund may be held at (BACKLOG C49)
+
+**Seen live 2026-12-24 19:42 UTC** (the review re-solved for PR 185's smoke): the best option read "Add 3x Nasdaq Trend
+to Cash at 35%", a few hours after PR 184 capped one 3x fund at 15% of the book. Owner, 2026-12-25: "do it".
+
+**Root cause -- PROVEN (read in the solver, reproduced in `test_pr186_...` on the bound the solver builds).**
+- `frontier_service.goal_solve` let every sleeve grow to `max(today's size, the plan's concentration cap)` -- 35% on the
+  owner's plan. `book_optimizer` re-sizes its winning set "the way the goal model would" and kept that 35.
+- `book_optimizer.candidates` sized a new sleeve at the catalogue's default (volatility-targeted leverage: 25%).
+- Neither read `leveraged_ceiling`: PR 184 put the cap in the plan's targets, the book writer and Today's buy cards, and
+  not in the two places that PROPOSE a sleeve's size. My omission in PR 184.
+- *Ruled out: a review solved before PR 184.* It was solved at 19:42 UTC, PR 184 was live from 18:27.
+- *Why silent.* Accepting would have worked: a 35% sleeve, managed to 15% TQQQ with 20 points in the core. The card's
+  goal chance, worst fall and "ahead of SPY" described the 35% book, which the app would never hold. No error anywhere.
+- *Blast radius.* Every leveraged add or re-size the reviewer and the goal's own resize card offered since PR 184; and,
+  since C24 (2026-10-23), any book whose 2x/3x total passed the ceiling -- the same gap for the total, not fixed here
+  (BACKLOG C50).
+
+**What changes.**
+- `leveraged_ceiling.sleeve_cap_pct(strategy, others)`: the largest size at which a sleeve's 2x/3x funds stay inside
+  their caps (fund cap / the fund's weight in the sleeve), less what the sleeves beside it already ask of the same fund.
+  3x Nasdaq rules 15, 2x Gold Trend 22.5, 2x risk parity 67.5; a second TQQQ sleeve beside one at 10% gets 5.
+- `goal_solve`: a sleeve's ceiling is the smaller of the concentration cap and that; today's size stays reachable.
+- `candidates`: an add is sized at no more than it, and not proposed when under 1%.
+- The review card says when a HELD sleeve is chosen past its fund's cap: "2x Gold Trend is set to 35% but its fund is
+  held to 22.5% of the book (the rest in your core): these numbers score it at 35%, so they overstate what it adds and
+  what it can lose." Scoring it exactly needs a sleeve series that knows the cap (BACKLOG C50); shrinking the sleeve to
+  22.5% makes the numbers exact and is the owner's call.
+- With no cap per fund (the suite's default) nothing changes.
+
+**Tests.** `test_pr186_the_reviewer_sizes_inside_the_fund_cap.py` (7): the sizes above; two sleeves in one fund share
+its cap; no cap, no change; the reviewer adds a leveraged sleeve at 15, not its catalogue 25, and not at all beside one
+already at the cap; the solver's bound for a new 3x sleeve is 15 while a held 35% gold keeps 35; the card says when a
+held sleeve is scored past its cap and not otherwise. Gate: full suite on local Postgres 16 (Python 3.13), two shards:
+3,286 passed, 7 failed, none from this change (the same seven as PR 182-185). ruff 0.15.22 clean.
+
+**Smoke.** `scripts/smoke/smoke-pr186-reviewer-inside-the-fund-cap.ps1` (read-only). **Pending**: run with `-Sha` after the push
+and one `POST /plan/optimizer/refresh`.
 
 ## PR 185 -- The admission gate: a strategy takes NEW money only if it beats SPY after tax (D169)
 
