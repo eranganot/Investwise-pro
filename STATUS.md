@@ -38,6 +38,28 @@ how it was verified (tests, smoke result with SHA, QA), and what is still broken
 
 ---
 
+## PR 187 -- The daily production smoke runs as a scheduled GitHub Actions workflow
+
+**Why.** Owner decision D-1 (2026-10-24) is a read-only production smoke every morning. Both Claude scheduled tasks that
+ran it were switched off (2026-11-02 and 2026-11-16), so since then the smoke ran only per PR. Owner, 2026-12-27:
+keep the routines on Claude, move the smoke to GitHub Actions, where it needs no model.
+
+**What changes.**
+- `.github/workflows/smoke.yml`: daily at 06:07 UTC, plus `workflow_dispatch`, plus a run on any PR that touches the
+  workflow or `scripts/smoke/smoke_all.py`. It reads the commit production serves from `/health`, then runs
+  `scripts/smoke/smoke_all.py --sha <that commit>` with the read-only key (`IW_SMOKE_KEY` repository secret = Railway's
+  `SMOKE_API_KEY`, D131). Nothing in `app/` or `tests/` changes.
+- A red run = production is serving a build that fails its smoke (CI does not gate the deploy). Owner, 2026-12-27: no
+  email. A failed scheduled or manual run posts to his Telegram bot when `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`
+  are repository secrets (without them the step does nothing). GitHub's own failure email is switched off in his
+  GitHub notification settings, not here.
+- Owner item A1 stays as it was in the scheduled task: "Gemini failing" and an AI summary that failed on exhausted
+  credits are printed but do not turn the run red. Any other FAIL does, and so does a run that ends before its tally.
+
+**Verification (2026-12-27, run 52087720875 on this PR, production `acdd2a3`).** `27 passed, 0 failed, 1 skipped`: the
+secret resolved, a wrong key was refused (401), and the one SKIP is the `/ask` probe the read-only key is refused by
+design (HTTP 403, D131). The schedule itself starts once this is on `main`; `workflow_dispatch` runs it on demand.
+
 ## PR 186 -- The reviewer never sizes a sleeve past what its 2x/3x fund may be held at (BACKLOG C49)
 
 **Seen live 2026-12-24 19:42 UTC** (the review re-solved for PR 185's smoke): the best option read "Add 3x Nasdaq Trend

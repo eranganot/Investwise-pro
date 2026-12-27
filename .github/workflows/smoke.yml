@@ -1,0 +1,88 @@
+name: Daily production smoke
+
+# The daily READ-ONLY production smoke (owner decision D-1, read-only key D131).
+# It replaces the Claude scheduled tasks that ran it until November 2026.
+# scripts/smoke/smoke_all.py is stdlib-only and sends GETs (plus the one /ask
+# probe the smoke key is refused by design). A red run means production is
+# serving a build that fails its smoke: CI does not gate the deploy.
+on:
+  schedule:
+    # 06:07 UTC = 08:07 in Israel in winter, 09:07 in summer.
+    - cron: "7 6 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/smoke.yml"
+      - "scripts/smoke/smoke_all.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: smoke-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      BASE_URL: https://investwise-pro-production.up.railway.app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Read the commit production serves
+        id: prod
+        run: |
+          sha=$(curl -fsS --max-time 30 "$BASE_URL/health" | python3 -c "import json,sys; print(json.load(sys.stdin).get('commit',''))")
+          if [ -z "$sha" ]; then echo "::error::/health did not report a commit"; exit 1; fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Production serves $sha"
+      - name: Run the smoke
+        env:
+          IW_SMOKE_KEY: ${{ secrets.IW_SMOKE_KEY }}
+        run: |
+          if [ -z "$IW_SMOKE_KEY" ]; then
+            echo "::error::IW_SMOKE_KEY is not set (Settings > Secrets and variables > Actions)"; exit 1
+          fi
+          set +e
+          python3 scripts/smoke/smoke_all.py --sha "${{ steps.prod.outputs.sha }}" > smoke.out 2>&1
+          set -e
+          cat smoke.out
+          # A run that died before its tally is a failure.
+          if ! grep -q '^===== .* passed, .* failed, .* skipped =====' smoke.out; then
+            echo "::error::the smoke ended before printing its tally"; exit 1
+          fi
+          # Owner item A1: these two lines are known when the AI credits are
+          # exhausted and are not reported as failures of the daily run.
+          real=$(grep -E '^\s+FAIL ' smoke.out \
+                 | grep -v 'Gemini failing' \
+                 | grep -v -E 'summary failed.*(credit|quota|exhaust)' || true)
+          if [ -n "$real" ]; then
+            echo "::error::smoke FAIL on ${{ steps.prod.outputs.sha }}"
+            echo "$real"
+            exit 1
+          fi
+          echo "Daily smoke ${{ steps.prod.outputs.sha }}: all clear"
+      # Owner, 2026-12-27: no email. A failure is reported through his Telegram
+      # bot when TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are set as repository
+      # secrets; without them this step does nothing.
+      - name: Tell the owner on Telegram when the smoke fails
+        if: failure() && github.event_name != 'pull_request'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            echo "Telegram secrets not set; nothing sent."; exit 0
+          fi
+          fails=$(grep -E '^\s+FAIL ' smoke.out 2>/dev/null | head -8 || true)
+          text="InvestWise daily smoke FAILED on ${{ steps.prod.outputs.sha }}
+          ${fails:-The run ended before its tally.}
+          $RUN_URL"
+          curl -fsS --max-time 30 "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+            --data-urlencode "text=${text}" > /dev/null
