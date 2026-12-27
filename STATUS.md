@@ -49,7 +49,10 @@ keep the routines on Claude, move the smoke to GitHub Actions, where it needs no
   workflow or `scripts/smoke/smoke_all.py`. It reads the commit production serves from `/health`, then runs
   `scripts/smoke/smoke_all.py --sha <that commit>` with the read-only key (`IW_SMOKE_KEY` repository secret = Railway's
   `SMOKE_API_KEY`, D131). Nothing in `app/` or `tests/` changes.
-- A red run = production is serving a build that fails its smoke (CI does not gate the deploy). GitHub mails the owner.
+- A red run = production is serving a build that fails its smoke (CI does not gate the deploy). Owner, 2026-12-27: no
+  email. A failed scheduled or manual run posts to his Telegram bot when `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`
+  are repository secrets (without them the step does nothing). GitHub's own failure email is switched off in his
+  GitHub notification settings, not here.
 - Owner item A1 stays as it was in the scheduled task: "Gemini failing" and an AI summary that failed on exhausted
   credits are printed but do not turn the run red. Any other FAIL does, and so does a run that ends before its tally.
 

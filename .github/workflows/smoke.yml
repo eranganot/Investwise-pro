@@ -66,3 +66,23 @@ jobs:
             exit 1
           fi
           echo "Daily smoke ${{ steps.prod.outputs.sha }}: all clear"
+      # Owner, 2026-12-27: no email. A failure is reported through his Telegram
+      # bot when TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are set as repository
+      # secrets; without them this step does nothing.
+      - name: Tell the owner on Telegram when the smoke fails
+        if: failure() && github.event_name != 'pull_request'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            echo "Telegram secrets not set; nothing sent."; exit 0
+          fi
+          fails=$(grep -E '^\s+FAIL ' smoke.out 2>/dev/null | head -8 || true)
+          text="InvestWise daily smoke FAILED on ${{ steps.prod.outputs.sha }}
+          ${fails:-The run ended before its tally.}
+          $RUN_URL"
+          curl -fsS --max-time 30 "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+            --data-urlencode "text=${text}" > /dev/null
