@@ -53,7 +53,9 @@ keep the routines on Claude, move the smoke to GitHub Actions, where it needs no
 - Owner item A1 stays as it was in the scheduled task: "Gemini failing" and an AI summary that failed on exhausted
   credits are printed but do not turn the run red. Any other FAIL does, and so does a run that ends before its tally.
 
-**Verification.** See the workflow's run on this PR (recorded below once it has run).
+**Verification (2026-12-27, run 52087720875 on this PR, production `acdd2a3`).** `27 passed, 0 failed, 1 skipped`: the
+secret resolved, a wrong key was refused (401), and the one SKIP is the `/ask` probe the read-only key is refused by
+design (HTTP 403, D131). The schedule itself starts once this is on `main`; `workflow_dispatch` runs it on demand.
 
 ## PR 186 -- The reviewer never sizes a sleeve past what its 2x/3x fund may be held at (BACKLOG C49)
 
