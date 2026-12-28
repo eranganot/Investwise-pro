@@ -465,11 +465,11 @@ def _benchmark_tail(daily, ids, *, years, nav, target, monthly, p_star, book_tai
 
 def breaks_budget(before: dict, after: dict, budget: float | None = None) -> bool:
     """PURE. PR 180.3 (D164): a resize the goal model proposes is not offered when its worst
-    fall at the bar would end over the drawdown budget AND deeper than today's -- the budget
-    is a hard limit, and it wins over the goal. A book already over it may still be moved
-    closer. No budget, or no fall measured: False."""
+    fall at the bar would end over the drawdown HARD LIMIT AND deeper than today's. A book
+    already over it may still be moved closer. No limit, or no fall measured: False.
+    PR 183 (D167): `budget` here is the hard limit (35), not the warning level (20)."""
     from app.services import drawdown_budget
-    b = drawdown_budget.budget_pct() if budget is None else float(budget)
+    b = drawdown_budget.limit_pct() if budget is None else float(budget)
     fb, fa = (before or {}).get("worst_fall_at_bar_pct"), (after or {}).get("worst_fall_at_bar_pct")
     if b <= 0 or fb is None or fa is None:
         return False
@@ -552,7 +552,13 @@ def goal_solve(prep: dict, *, sleeves_pct: dict[str, float], core_basket: dict[s
     free = np.array([True] * (k + 1) + [False])
     fixed = np.zeros(k + 2)
     fixed[-1] = cash
-    upper = np.append(np.maximum(now_s, sleeve_cap_pct / 100.0), [1.0, 0.0])
+    # PR 186 (C49): a sleeve is never sized past what its 2x/3x fund may be held at (PR 184) --
+    # the plan would manage the fund to its cap and the rest in the core, so a bigger size is
+    # a book the app will not hold. Today's size stays reachable (shrinking is its own card).
+    from app.services import leveraged_ceiling as _lcc
+    _fund_caps = np.array([(_lcc.sleeve_cap_pct(s_, sleeves_pct) if _lcc.sleeve_cap_pct(s_) is not None
+                            else 1e9) for s_ in sleeve_ids]) if k else np.zeros(0)
+    upper = np.append(np.maximum(now_s, np.minimum(sleeve_cap_pct, _fund_caps) / 100.0), [1.0, 0.0])
 
     def book(s):
         return np.concatenate([s, [free_total - s.sum(), cash]])
@@ -3200,13 +3206,13 @@ async def apply_rules_tuning(session, user, spec: dict) -> dict:
                           + ", ".join(f"{r.ticker} {r.rule_type.replace('_', ' ')}" for r in _downside)
                           + " - the app no longer switches off a stop for you. Nothing was changed.")}
     gd = spec.get("guard") or None
-    # PR 180.2 (D163): a retune measured before the budget may not lift the guard past 75% of it.
+    # PR 180.2 (D163) / PR 183 (D167): a retune may not lift the guard past the hard limit.
     from app.services import drawdown_budget as _ddb
     _cap = _ddb.guard_level()
     if gd and _cap is not None and gd.get("to_pct") is not None and float(gd["to_pct"]) > _cap + 1e-9:
         return {"ok": False, "refused": "OVER_DRAWDOWN_BUDGET",
-                "error": (f"this retune would move your book's guard to {float(gd['to_pct']):g}%, past 75% of your "
-                          f"{_ddb.budget_pct():g}% drawdown budget ({_cap:g}%) - nothing was changed.")}
+                "error": (f"this retune would move your book's guard to {float(gd['to_pct']):g}%, past your "
+                          f"{_ddb.limit_pct():g}% drawdown limit ({_cap:g}%) - nothing was changed.")}
     guard_rule = None
     if gd and gd.get("rule_id"):
         try:

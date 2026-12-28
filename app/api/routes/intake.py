@@ -424,6 +424,31 @@ async def held_cash_repair_apply(body: HeldCashRepairRequest,
     return out
 
 
+class TaxLossBaselineRequest(BaseModel):
+    confirm: bool = False
+
+
+@router.get("/portfolio/tax/loss-baseline")
+async def tax_loss_baseline_preview(session: AsyncSession = Depends(get_session),
+                                    user: User = Depends(acting_user)) -> dict:
+    """PR 181. READ-ONLY: the losses this year's sells never recorded (the ones
+    written before a sell kept its gain), and the tax refund recording them gives."""
+    from app.services.tax_account import loss_baseline
+    return await loss_baseline(session, user, confirm=False)
+
+
+@router.post("/portfolio/tax/loss-baseline", dependencies=[Depends(require_role(Role.ANALYST))])
+async def tax_loss_baseline_apply(body: TaxLossBaselineRequest,
+                                  session: AsyncSession = Depends(get_session),
+                                  user: User = Depends(acting_user)) -> dict:
+    """PR 181. Record it and settle the year. Requires `confirm: true`; once per year."""
+    from app.services.tax_account import loss_baseline
+    out = await loss_baseline(session, user, confirm=body.confirm)
+    if not out.get("ok"):
+        raise HTTPException(status_code=422, detail=out.get("reason"))
+    return out
+
+
 @router.get("/portfolio/ledger")
 async def read_ledger(limit: int = 200, session: AsyncSession = Depends(get_session),
                       user: User = Depends(acting_user)) -> dict:

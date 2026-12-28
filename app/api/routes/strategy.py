@@ -54,6 +54,7 @@ async def backtests(session: AsyncSession = Depends(get_session)) -> dict:
     contract change.
     """
     rows = await backtest_service.get_many(session, strategy_catalog.ids())
+    from app.services import admission_gate
     out = []
     for entry in strategy_catalog.CATALOG:
         out.append({**{k: v for k, v in entry.items()
@@ -64,8 +65,11 @@ async def backtests(session: AsyncSession = Depends(get_session)) -> dict:
                     # PR 125: the tier the measurement puts it in. `risk` stays
                     # the designed label so the two can be compared.
                     "measured_risk": strategy_catalog.risk_label(entry, rows.get(entry["id"])),
+                    # PR 185 (D169): beats SPY after tax over the whole window AND since the split.
+                    "vs_spy": admission_gate.verdict(rows.get(entry["id"])),
                     "backtest": rows.get(entry["id"])})
     return {"goal": strategy_catalog.GOAL,
+            "admission_gate_on": admission_gate.enforced(),
             "engine_version": backtest_service.ENGINE_VERSION,
             "store_error": backtest_service.store_unavailable,
             "strategies": out,

@@ -37,6 +37,17 @@ CATALOG: list[dict] = [
                     "fast drawdowns are expected.",
      "target_allocation": {"Equities": 1.0},
      "basket": [["TQQQ", 0.35], ["QQQ", 0.25], ["NVDA", 0.20], ["SMH", 0.20]]},
+    # PR 182 (D166, owner 2026-12-24: "beat SPY" is goal #1, SPY as the core). The
+    # benchmark itself as a core: a book whose core IS the index can only trail it
+    # by what its sleeves do. One fund is not one name -- "plan wins" (D150) lets
+    # a planned ticker be held up to its plan weight, above the single-name cap.
+    {"id": "grow_sp500", "goal": "Grow", "name": "S&P 500 Index",
+     "risk_tolerance": "Medium", "objective": "Grow", "preferred_depth": 1,
+     "description": "The S&P 500 in one fund: the benchmark this book is measured against. "
+                    "As a core it tracks the index; what the sleeves add or cost is the whole "
+                    "difference from it.",
+     "target_allocation": {"Equities": 1.0},
+     "basket": [["SPY", 1.0]]},
     # ---------------- BALANCED ----------------
     {"id": "bal_6040", "goal": "Balanced", "name": "Classic 60/40",
      "risk_tolerance": "Medium", "objective": "Balanced", "preferred_depth": 2,

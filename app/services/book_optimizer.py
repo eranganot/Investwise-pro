@@ -46,19 +46,27 @@ def _cat():
     return strategy_catalog
 
 
-def candidates(current: dict[str, float], corr: dict | None, *, cash_floor_pct: float = 0.0) -> list[dict]:
-    """One step's candidate books. Pure. Each: {kind, sleeve, book}."""
+def candidates(current: dict[str, float], corr: dict | None, *, cash_floor_pct: float = 0.0,
+               blocked: set | frozenset = frozenset()) -> list[dict]:
+    """One step's candidate books. Pure. Each: {kind, sleeve, book}.
+    PR 185 (D169): `blocked` are strategies the admission gate would refuse as a new sleeve --
+    never proposed as an add (a card may not offer what its Accept will refuse)."""
     from app.services import sleeve_diversity as div
     cat = _cat()
     out = []
     room = 100.0 - sum(current.values()) - cash_floor_pct
     for sid in cat.active_ids():
         e = cat.get(sid) or {}
-        if sid in current or e.get("explore_only"):
+        if sid in current or e.get("explore_only") or sid in blocked:
             continue
         if div.same_bets_for(sid, list(current), corr):
             continue
         size = min(float(e.get("sleeve_pct") or 0.0), room)
+        # PR 186 (C49): never past what its 2x/3x fund may be held at, the sleeves beside it counted.
+        from app.services import leveraged_ceiling as _lc
+        fund_cap = _lc.sleeve_cap_pct(sid, current)
+        if fund_cap is not None:
+            size = min(size, fund_cap)
         if size < 1.0:
             continue
         out.append({"kind": "add", "sleeve": sid, "book": {**current, sid: size}})
@@ -84,6 +92,14 @@ FALL_SLACK_PTS = 0.5         # noise between two solves of one window
 
 
 def _budget() -> float | None:
+    """PR 183 (D167): the HARD limit (35) -- what `_judge_budget` and `_review` judge against.
+    The warning level (20) ranks nothing; `_warn()` carries it for the card's words."""
+    from app.services import drawdown_budget
+    b = drawdown_budget.limit_pct()
+    return b if b > 0 else None
+
+
+def _warn() -> float | None:
     from app.services import drawdown_budget
     b = drawdown_budget.budget_pct()
     return b if b > 0 else None
@@ -185,6 +201,8 @@ async def optimize(session, user) -> dict:
     corr = await div.load_correlations(session)
     min_step = _min_step()
     budget = _budget()
+    from app.services import admission_gate
+    blocked = await admission_gate.blocked_ids(session)      # PR 185: never proposed as an add
 
     async def pair(cur: dict, cand: dict, adds: list[str]) -> tuple[dict, dict] | None:
         res = await fs.score_books(session, user, [cur, cand], extra_sleeves=adds or None, nominal_nav=nominal)
@@ -199,7 +217,7 @@ async def optimize(session, user) -> dict:
     steps, tried, singles = [], 0, []
     for step_no in range(MAX_STEPS):
         best = None
-        cands = candidates(current, corr)
+        cands = candidates(current, corr, blocked=blocked)
         if step_no == 0 and len(current) > 1:
             # C29: the plainest alternative to the sleeves -- none of them, all core.
             cands.append({"kind": "remove_all", "sleeve": None, "book": {}})
@@ -272,7 +290,7 @@ async def optimize(session, user) -> dict:
             "converged": len(steps) < MAX_STEPS,
             "review": _review(singles, steps, held, current, fin_before, fin_after, start["scores"][0], min_step,
                               budget=budget),
-            "drawdown_budget_pct": budget,
+            "drawdown_budget_pct": budget, "drawdown_warning_pct": _warn(),
             "rules_fp": await rules_fingerprint(session, user)}
 
 
@@ -362,7 +380,10 @@ def _review(singles, steps, held, best_book, fin_before, fin_after, start_row, m
                          if all_core else None),
             "amount_step_pct": _amount_step_pct(), "min_step_pts": min_step,
             "goal_drop_guard_pts": GOAL_DROP_GUARD_PTS,
-            "drawdown_budget_pct": budget, "over_budget": over_budget,
+            # PR 183 (D167): `drawdown_budget_pct` is the hard limit the options were judged by;
+            # `tiered` marks a review solved with the two levels (an older one was judged at 20).
+            "drawdown_budget_pct": budget, "drawdown_warning_pct": _warn(), "tiered": True,
+            "over_budget": over_budget,
             "held_over_budget": bool(budget is not None and _fall(base) is not None and _fall(base) > budget)}
 
 
@@ -689,6 +710,10 @@ async def _review_card(session, user, r: dict, held: dict) -> list[dict]:
             continue
         opts.append(o)
     opts = opts[:REVIEW_MAX]
+    if rv.get("drawdown_budget_pct") and not rv.get("tiered"):
+        # PR 183 (D167): solved when 20% was the hard limit -- its options were ranked "back
+        # inside 20 first". Not shown; the next solve (nightly, or a refresh) is judged by the tiers.
+        return []
     over_b = bool(rv.get("held_over_budget"))
     if not opts and not below and not over_b and float(r["before"].get("p_goal_pct") or 0.0) >= float(bar or 70.0):
         return []
@@ -705,22 +730,37 @@ async def _review_card(session, user, r: dict, held: dict) -> list[dict]:
                 f"{_ils(bm['amount_at_confidence'])} ({_roi(bm_roi)})")
     why += (f". The review measured {rv.get('measured', 0)} changes -- adding or removing a catalogue strategy, "
             f"sized by your goal model, and your protection retune -- each alone against the book as held.")
-    # PR 180.3 (D164): the drawdown budget is a hard limit, and it wins over the goal.
+    # PR 180.3 (D164) / PR 183 (D167): past the hard limit the limit comes first; between the
+    # warning level and the limit the card says so and ranks nothing by it.
     budget = rv.get("drawdown_budget_pct")
+    warn = rv.get("drawdown_warning_pct")
     if budget and b.get("worst_fall_at_bar_pct") is not None:
+        fall = float(b["worst_fall_at_bar_pct"])
         if over_b:
-            title = (f"Your book's worst fall ({float(b['worst_fall_at_bar_pct']):g}%) is over your "
-                     f"{float(budget):g}% drawdown budget")
-            why += (f" At your {bar:g}% bar its worst fall from a high is {float(b['worst_fall_at_bar_pct']):g}%, over "
-                    f"your {float(budget):g}% budget, and the budget comes before the goal: a change that brings the "
-                    f"book within it is listed first, then one that brings it closer, whatever either does to the "
-                    f"goal's chance.")
+            title = f"Your book's worst fall ({fall:g}%) is over your {float(budget):g}% drawdown limit"
+            why += (f" At your {bar:g}% bar its worst fall from a high is {fall:g}%, over your {float(budget):g}% "
+                    f"hard limit, and past the limit it comes first: a change that brings the book within it is "
+                    f"listed first, then one that brings it closer, whatever either does to the goal's chance.")
+        elif warn and fall > float(warn):
+            why += (f" Its worst fall at your bar is {fall:g}%: above your {float(warn):g}% warning level, inside "
+                    f"your {float(budget):g}% hard limit. A warning only -- nothing is ranked by it, and no change "
+                    f"that would break the limit is offered.")
         else:
-            why += (f" Its worst fall at your bar is {float(b['worst_fall_at_bar_pct']):g}%, inside your "
-                    f"{float(budget):g}% drawdown budget; no change that would break the budget is offered.")
+            why += (f" Its worst fall at your bar is {fall:g}%, inside your "
+                    + (f"{float(warn):g}% warning level" if warn else f"{float(budget):g}% drawdown limit")
+                    + "; no change that would break the limit is offered.")
+    # PR 186 (C49): a held sleeve chosen past its fund's cap is SCORED at the size chosen, and
+    # held at the cap (the rest in the core). Said, because the numbers then overstate it.
+    from app.services import leveraged_ceiling as _lc
+    for _sid, _pct in sorted((held or {}).items()):
+        _cap = _lc.sleeve_cap_pct(_sid)
+        if _cap is not None and float(_pct or 0) > _cap + 0.01:
+            why += (f" {_name(_sid)} is set to {float(_pct):g}% but its fund is held to {_cap:g}% of the book "
+                    f"(the rest in your core): these numbers score it at {float(_pct):g}%, so they overstate "
+                    f"what it adds and what it can lose.")
     ob_rows = rv.get("over_budget") or []
     if budget and ob_rows:
-        why += " Not offered, because they break the budget: " + "; ".join(
+        why += " Not offered, because they break the limit: " + "; ".join(
             f"{_option_label({**x, 'kind': 'sleeve', 'move': x['move']}, held)} would add "
             f"{float(x['goal_pts']):g} points of goal chance at a worst fall of {_p(x.get('worst_fall_at_bar_pct'))}"
             for x in ob_rows) + "."
@@ -759,7 +799,7 @@ async def _review_card(session, user, r: dict, held: dict) -> list[dict]:
     extra = (f" A different core, {co['best_name']}, also measures better -- its own card follows the next solve."
              if co.get("outcome") == CORE_SWITCH and co.get("best_name") else "")
     if ranked:
-        why += ((" Below: the changes that bring the worst fall within the budget or closer to it, then any that "
+        why += ((" Below: the changes that bring the worst fall within the limit or closer to it, then any that "
                  f"raise your goal chance by {_rule_words(rv)}, within your halving limit "
                  f"({_p(r.get('halve_limit_pct'))}).") if over_b else
                 (f" Below: every one that raises your goal chance by {_rule_words(rv)} within your halving limit "
@@ -784,7 +824,7 @@ async def _review_card(session, user, r: dict, held: dict) -> list[dict]:
         }]
     # Nothing measured adds enough: say so, and what the all-core book measures.
     ac = rv.get("all_core") or {}
-    why += (" None of the changes measured brings the worst fall within the budget or 2 points closer to it."
+    why += (" None of the changes measured brings the worst fall within the limit or 2 points closer to it."
             if over_b else f" None raises your goal chance by {_rule_words(rv)} within your halving limit.")
     if over_b and ac.get("worst_fall_at_bar_pct") is not None:
         why += f" With no sleeves at all the worst fall at your bar would be {_p(ac['worst_fall_at_bar_pct'])}."

@@ -3228,7 +3228,7 @@ function sleevePanel(){
          ${gap.toFixed(1)} points of your book are set to a strategy that is not holding it yet.
        </div>` : "";
   const lcNote=(LC&&lcCut>=0.05)
-    ? `<div class="mk" style="margin-top:4px">Your 2x/3x funds are set to ${(+LC.chosen_pct).toFixed(1)}% of the book; your ceiling is ${LC.ceiling_pct}%, so they are managed to ${(+LC.managed_pct).toFixed(1)}% and the other ${lcCut.toFixed(1)} points are managed in the core. The ceiling is on the Card-thresholds sheet.</div>` : "";
+    ? `<div class="mk" style="margin-top:4px">Your 2x/3x funds are set to ${(+LC.chosen_pct).toFixed(1)}% of the book; ${LC.fund_cap_3x_pct?`one 3x fund may be at most ${LC.fund_cap_3x_pct}% of it (a 2x fund ${(+LC.fund_cap_3x_pct*1.5)}%) and `:""}your ceiling for all of them is ${LC.ceiling_pct}%, so they are managed to ${(+LC.managed_pct).toFixed(1)}% and the other ${lcCut.toFixed(1)} points are managed in the core. Both limits are on the Card-thresholds sheet.</div>` : "";
   return `<div class="card" style="margin-bottom:10px;border-left:3px solid var(--blue)">
       <div class="nm">${heading}</div>
       ${shortfall}${lcNote}
@@ -3715,9 +3715,9 @@ function goalSummary(p,f,rules){
           <div class="acts" style="margin-top:6px"><button class="acc" onclick="resolveGoalNow(this)">Re-solve now</button></div></div>`}
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
       ${hl&&hl.without_rules_pct!=null?_chip(`${hl.without_rules_pct}% without them${offH!=null?`, but a ${Math.round(offH)}% chance the book halves`:""}`):""}
-      ${hl&&hl.worst_fall_at_bar_pct!=null?_chip(`worst fall up to ${hl.worst_fall_at_bar_pct}%${hl.benchmark_worst_fall_at_bar_pct!=null?` (SPY ${hl.benchmark_worst_fall_at_bar_pct}%)`:""}${p.drawdown_budget&&p.drawdown_budget.pct?` · budget ${p.drawdown_budget.pct}%`:""}`,
+      ${hl&&hl.worst_fall_at_bar_pct!=null?_chip(`worst fall up to ${hl.worst_fall_at_bar_pct}%${hl.benchmark_worst_fall_at_bar_pct!=null?` (SPY ${hl.benchmark_worst_fall_at_bar_pct}%)`:""}${p.drawdown_budget&&p.drawdown_budget.pct?` · warning ${p.drawdown_budget.pct}%`:""}${p.drawdown_budget&&p.drawdown_budget.limit_pct?` · limit ${p.drawdown_budget.limit_pct}%`:""}`,
         p.drawdown_budget&&p.drawdown_budget.pct&&hl.worst_fall_at_bar_pct>p.drawdown_budget.pct?"warn":""):""}
-      ${p.drawdown_budget&&p.drawdown_budget.pct?_chip(`now ${p.drawdown_budget.dd_pct!=null?p.drawdown_budget.dd_pct:0}% below the high since ${String(p.drawdown_budget.since||"").slice(0,10)} · guard at ${p.drawdown_budget.guard_pct}%`):""}
+      ${p.drawdown_budget&&(p.drawdown_budget.pct||p.drawdown_budget.limit_pct)?_chip(`now ${p.drawdown_budget.dd_pct!=null?p.drawdown_budget.dd_pct:0}% below the high since ${String(p.drawdown_budget.since||"").slice(0,10)}${p.drawdown_budget.zone==="warning"?` · above your ${p.drawdown_budget.pct}% warning`:""}${p.drawdown_budget.guard_pct!=null?` · guard at ${p.drawdown_budget.guard_pct}%`:""}`,p.drawdown_budget.zone==="warning"||p.drawdown_budget.zone==="over"?"warn":""):""}
       ${hl&&hl.p_beat_benchmark_pct!=null?_chip(`ends ahead of SPY in ${hl.p_beat_benchmark_pct}% of paths`):""}
       ${need!=null&&exp!=null?_chip(`needs ${need}%/yr · expected ${exp}%`):""}
       ${exp==null&&p.portfolio_expected_roi_pct!=null
@@ -4159,6 +4159,9 @@ function measuredProfile(s){
   const vtone=m.volatility_pct>=40?'bad':m.volatility_pct>=22?'warn':'';
   const ex=m.excess_cagr_pct, extone=ex>0?'':'warn';
   const oos=(bt.robustness||{}).out_of_sample||{};
+  // PR 185 (D169): the admission gate's verdict -- above SPY after tax over the whole
+  // window AND since the split -- and, against SPY, how much of the edge went after it.
+  const vs=s.vs_spy||null;
   // PR 128: the same rule over 2000-2016 (D92). The ten-year window has no
   // real crash in it; a trend sleeve that steps back into QQQ still fell with
   // QQQ in 2000-2002, and that is the number to see before sizing it.
@@ -4178,6 +4181,9 @@ function measuredProfile(s){
     ${chip("Worst drawdown","-"+m.max_drawdown_pct+"%",dtone)}
     ${lh.ok?`<span class="stchip ${lh.max_drawdown_pct>=60?'bad':'warn'}" title="Re-run over ${lh.start}→${lh.end}, years no strategy here was designed against: ${lh.cagr_pct}%/yr against ${lh.compared_with==="its base"?`${lh.base_cagr_pct}%/yr for its base`:`${lh.own_hold_cagr_pct}%/yr for holding its own funds`}. ${(lh.rebuilt||[]).length?`Rebuilt: ${lh.rebuilt.join(", ")}; ${lh.assumptions}.`:""}">Worst drop incl. 2000–2016 <b>-${lh.max_drawdown_pct}%</b></span>`:""}
     ${ex!=null?chip("vs S&P",(ex>0?"+":"")+ex+"%/yr",extone):""}
+    ${vs&&vs.passes===true?`<span class="stchip" title="${vs.why}">Beats SPY after tax in both windows</span>`:""}
+    ${vs&&vs.passes===false?`<span class="stchip bad" title="${vs.why}">Fails the SPY gate &mdash; not added as a new sleeve</span>`:""}
+    ${vs&&vs.passes===true&&vs.warning?`<span class="stchip warn" title="${vs.why}">&#9888; ${vs.warning}</span>`:""}
     ${m.trades_per_year!=null?chip("Trades","~"+m.trades_per_year+"/yr"):""}
     ${m.tax_drag_pct?chip("Tax drag","-"+m.tax_drag_pct+"%/yr",'warn'):""}
     ${s.style?chip("Style",s.style):""}

@@ -55,6 +55,16 @@ SPEC: dict[str, tuple[str, str, float, float]] = {
     "leveraged_ceiling_pct": ("Largest 2x/3x share of the book (%)",
                               "No app buy takes the 2x/3x funds (TQQQ, SOXL, UPRO, ...) past this share of the "
                               "book; above it, Today offers a trim. 0 = no ceiling.", 0.0, 100.0),
+    # PR 184 (D168, owner 2026-12-24: 15%, a 2x fund 22.5%): no single 2x/3x fund past this.
+    "leveraged_fund_cap_pct": ("Largest share of the book in ONE 3x fund (%)",
+                               "No app buy takes a single 3x fund past this share of the book, and a sleeve's "
+                               "3x fund is managed to it (the rest of the sleeve is managed in your core). A 2x "
+                               "fund may be 1.5 times this: the same exposure. 0 = no cap per fund.", 0.0, 100.0),
+    # PR 185 (D169, owner 2026-12-24): a new sleeve has to beat SPY after tax.
+    "admission_gate_on": ("New sleeves must beat SPY (1 = on, 0 = off)",
+                          "A strategy is added as a new sleeve, or proposed by the book review, only if its "
+                          "backtest beat SPY after tax over the whole window AND since the 2022 split. Sleeves "
+                          "you already hold are not touched. 0 = no gate.", 0.0, 1.0),
     # C18 (owner, 2026-10-23): switched-off protection comes back on by itself.
     "rearm_after_days": ("Re-arm switched-off protection after (days)",
                          "A stop, trailing stop, profit-protect, trend break or drawdown guard that has been off "
@@ -150,11 +160,16 @@ SPEC: dict[str, tuple[str, str, float, float]] = {
                          "after your plan changes or once this many days have passed since a card last changed one. "
                          "A card that adds a missing stop is never held. 0 = no minimum.",
                          0.0, 365.0),
-    # PR 180.2 (D163): beside the goal, and it wins over the goal when they conflict.
-    "drawdown_budget_pct": ("Drawdown budget (% fall from a high)",
-                            "The deepest fall from a high you accept, measured from the day the budget began. "
-                            "Your book's drawdown guard fires its de-risk card at 75% of it. 0 = no budget.",
+    # PR 180.2 (D163) / PR 183 (D167): two levels. The first warns, the second is the hard limit.
+    "drawdown_budget_pct": ("Drawdown warning level (% fall from a high)",
+                            "Above this fall from a high (measured from the day it began) the app warns you. "
+                            "Nothing is refused or sold because of it. 0 = no warning.",
                             0.0, 60.0),
+    "drawdown_limit_pct": ("Drawdown hard limit (% fall from a high)",
+                           "The deepest fall you accept. No change that would end past it is offered, a book "
+                           "past it is brought back first, and your book's drawdown guard fires its de-risk "
+                           "card at it. Never below the warning level. 0 = no hard limit.",
+                           0.0, 80.0),
 }
 
 # List settings: one to four values, each inside the bounds.
@@ -162,6 +177,7 @@ LISTS = {"guard_levels", "guard_fractions_tried", "guard_rearm_gaps_tried"}
 
 # Whole-number settings: stored and returned as int.
 _INTEGER = {"ideas_shown", "max_idea_cards", "ignore_mute_days", "done_mute_days", "commodity_buys_core_only",
+            "admission_gate_on",
             "ticket_weekday", "ticket_hour", "cooldown_trading_days", "track_record_min_scored",
             "reshape_min_days", "stop_retune_days"}
 
@@ -184,12 +200,14 @@ def defaults(plan=None) -> dict:
     from app.services.advanced_rules import DERISK_FRACTION, REARM_GAP_PTS
     from app.services.plan_service import RISK_CAPS
     _row = RISK_CAPS.get(getattr(plan, "risk_tolerance", None) or "Medium", RISK_CAPS["Medium"])
-    from app.services.leveraged_ceiling import CEILING_PCT
+    from app.services.leveraged_ceiling import CEILING_PCT, FUND_CAP_3X_PCT
     from app.services.rules_service import REARM_AFTER_DAYS
     from app.services import trade_ticket as tt
     from app.services import drawdown_budget as _db
     from app.services import plan_versions as _pv
     return {"leveraged_ceiling_pct": CEILING_PCT,
+            "leveraged_fund_cap_pct": FUND_CAP_3X_PCT,
+            "admission_gate_on": 1,
             "ticket_weekday": tt.TICKET_WEEKDAY,
             "ticket_hour": tt.TICKET_HOUR,
             "ticket_open_hours": float(tt.TICKET_OPEN_HOURS),
@@ -200,6 +218,7 @@ def defaults(plan=None) -> dict:
             "realign_step_pct": rec.REALIGN_STEP_PCT,
             "stop_retune_days": tt.STOP_RETUNE_DAYS,
             "drawdown_budget_pct": _db.BUDGET_PCT,
+            "drawdown_limit_pct": _db.LIMIT_PCT,
             "rearm_after_days": REARM_AFTER_DAYS,
             "concentration_cap_pct": round(_row["concentration_cap"] * 100.0, 2),
             "sleeve_drift_band_pts": rec.SLEEVE_DRIFT_BAND_PCT,

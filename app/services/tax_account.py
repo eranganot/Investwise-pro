@@ -20,8 +20,24 @@ in `tax_ils`. The year starts clean on 1 January: the account never carries a
 loss forward across years (a decision left for later, not made here).
 
 Legs written before PR 176.1 carry no `gain_ils`; their gain is read back from
-their tax (tax / cgt_rate), which is exact for a gain and zero for a loss --
-so 2026's earlier losses cannot be recovered, only its gains counted.
+their tax (tax / cgt_rate), which is exact for a gain and zero for a loss. So
+the account alone counts those sells' gains and none of their losses.
+
+PR 181 -- the losses those legs never recorded. 463 sells (2026-08 .. 11) had no
+gain, so the 2026 account read "net gain 4,674, tax 1,169" on a book that had
+lost money. The losses cannot be rebuilt sale by sale (the ledger cannot replay
+the book before 2026-09-30), but their SUM is known from numbers the book holds:
+
+    realised gain, after tax  = cost basis - money put in (- accepted baseline)
+    realised gain, before tax = that + the tax charged (net of settlements)
+    unrecorded losses         = min(0, that - the account's net gain)
+
+It is written ONCE per year as an `Adjust` leg on CASH (`tax_loss_baseline`,
+value 0, the signed loss in `gain_ils`) and the account counts it like a losing
+sale; the ordinary settlement then refunds the over-charged tax. Bookkeeping,
+not a trade. It never invents a gain, and only exists for a year that has sells
+without a recorded gain. Cost basis is USD cost at today's FX, so currency moves
+on what was held count as gain here: the refund errs small, never large.
 """
 from __future__ import annotations
 
@@ -31,6 +47,7 @@ from datetime import datetime, timezone
 logger = logging.getLogger("investwise.tax")
 
 SOURCE = "tax_offset"
+BASELINE_SOURCE = "tax_loss_baseline"
 
 
 def settle_amount(legs: list[dict], cgt_rate: float, settled_before: float = 0.0) -> dict:
@@ -66,11 +83,42 @@ async def year_net_gain(session, user, *, now: datetime | None = None) -> float:
     start = datetime(now.year, 1, 1, tzinfo=timezone.utc)
     rows = (await session.execute(
         select(Transaction).where(Transaction.subject == getattr(user, "email", None),
-                                  Transaction.executed_at >= start,
-                                  Transaction.txn_type == ledger.SELL))).scalars().all()
-    legs = [{"tax_ils": float(r.tax_ils or 0), "gain_ils": (None if r.gain_ils is None else float(r.gain_ils))}
-            for r in rows]
+                                  Transaction.executed_at >= start))).scalars().all()
+    legs, _before = _year_legs(rows, ledger)
     return settle_amount(legs, float(get_settings().cgt_rate))["net_gain_ils"]
+
+
+def _year_legs(rows, ledger) -> tuple[list[dict], float]:
+    """This year's rows as (legs the account counts, earlier settlements).
+
+    Sells, plus the year's loss baseline (PR 181) as one tax-free losing leg."""
+    legs, before = [], 0.0
+    for r in rows:
+        if r.txn_type == ledger.SELL:
+            legs.append({"tax_ils": float(r.tax_ils or 0),
+                         "gain_ils": (None if r.gain_ils is None else float(r.gain_ils))})
+        elif r.txn_type == ledger.ADJUST and (r.source or "") == BASELINE_SOURCE:
+            legs.append({"tax_ils": 0.0, "gain_ils": float(r.gain_ils or 0.0)})
+        elif r.txn_type == ledger.ADJUST and (r.source or "") == SOURCE:
+            before += float(r.tax_ils or 0)
+    return legs, before
+
+
+def unrecorded_losses(realised_after_tax_ils: float, legs: list[dict], cgt_rate: float,
+                      settled_before: float = 0.0) -> dict:
+    """PURE. The losses the year's sells never recorded, from the book's own totals.
+
+    `realised_after_tax_ils`: cost basis minus money put in (minus any accepted
+    baseline). Never positive: a book whose realised gain is ABOVE the account's
+    is not this fault, and no gain is ever invented.
+    """
+    acct = settle_amount(legs, cgt_rate, settled_before)
+    true_gain = float(realised_after_tax_ils) + acct["charged_ils"]
+    loss = min(0.0, true_gain - acct["net_gain_ils"])
+    after = settle_amount(legs + [{"tax_ils": 0.0, "gain_ils": loss}], cgt_rate, settled_before)
+    return {"account_net_gain_ils": acct["net_gain_ils"], "charged_ils": acct["charged_ils"],
+            "true_net_gain_ils": round(true_gain, 2), "unrecorded_loss_ils": round(loss, 2),
+            "owed_after_ils": after["owed_ils"], "refund_ils": round(-after["settle_ils"], 2)}
 
 
 def marginal_tax(card_tax_ils: float, year_gain_ils: float, cgt_rate: float) -> float:
@@ -103,13 +151,7 @@ async def settle(session, user, *, now: datetime | None = None) -> dict:
         rows = (await session.execute(
             select(Transaction).where(Transaction.subject == getattr(user, "email", None),
                                       Transaction.executed_at >= start))).scalars().all()
-        sells, before = [], 0.0
-        for r in rows:
-            if r.txn_type == ledger.SELL:
-                sells.append({"tax_ils": float(r.tax_ils or 0),
-                              "gain_ils": (None if r.gain_ils is None else float(r.gain_ils))})
-            elif r.txn_type == ledger.ADJUST and (r.source or "") == SOURCE:
-                before += float(r.tax_ils or 0)
+        sells, before = _year_legs(rows, ledger)
         out = settle_amount(sells, float(get_settings().cgt_rate), before)
         out["year"] = now.year
         delta = out["settle_ils"]
@@ -139,3 +181,71 @@ async def settle(session, user, *, now: datetime | None = None) -> dict:
     except Exception as exc:  # noqa: BLE001
         logger.warning("tax account: could not settle: %s", exc)
         return {"settled_ils": 0.0, "error": str(exc)}
+
+
+async def loss_baseline(session, user, *, confirm: bool = False, now: datetime | None = None) -> dict:
+    """PR 181. Preview (default) or write the year's unrecorded losses, then settle.
+
+    Dry run unless `confirm`. Once per year: a second call changes nothing. Says
+    every number it used, and NAV and cash before and after.
+    """
+    from sqlalchemy import select
+
+    from app.core.config import get_settings
+    from app.models.tables import Transaction
+    from app.services import ledger_service as ledger
+    from app.services.intake_service import get_cash
+    from app.services.portfolio_view import holdings
+
+    now = now or datetime.now(timezone.utc)
+    start = datetime(now.year, 1, 1, tzinfo=timezone.utc)
+    rows = (await session.execute(
+        select(Transaction).where(Transaction.subject == getattr(user, "email", None),
+                                  Transaction.executed_at >= start))).scalars().all()
+    if any(r.txn_type == ledger.ADJUST and (r.source or "") == BASELINE_SOURCE for r in rows):
+        return {"ok": False, "reason": f"{now.year}'s loss baseline is already recorded; nothing to do."}
+    blind = [r for r in rows if r.txn_type == ledger.SELL and r.gain_ils is None]
+    if not blind:
+        return {"ok": False, "reason": "every sell this year recorded its gain; there is nothing unrecorded."}
+    view = await holdings(session, user)
+    if view.get("contributed_ils") is None:
+        return {"ok": False, "reason": "no money put in is recorded, so the realised gain cannot be measured."}
+    if view.get("unpriced_positions") or view.get("fx_unresolved_positions"):
+        return {"ok": False, "reason": "a holding has no price or no FX rate right now; try again when the book is priced."}
+    legs, before = _year_legs(rows, ledger)
+    realised = float(view.get("unexplained_basis_ils") or 0.0)
+    out = unrecorded_losses(realised, legs, float(get_settings().cgt_rate), before)
+    cash = float(await get_cash(session, user) or 0.0)
+    nav = float(view.get("nav_ils") or 0.0)
+    out.update({
+        "ok": True, "year": now.year, "applied": False,
+        "sells_without_a_gain": len(blind),
+        "inputs": {"cost_basis_ils": view.get("cost_basis_ils"), "contributed_ils": view.get("contributed_ils"),
+                   "basis_baseline_ils": view.get("basis_baseline_ils"),
+                   "realised_after_tax_ils": round(realised, 2)},
+        "nav_before_ils": round(nav, 2), "nav_after_ils": round(nav + out["refund_ils"], 2),
+        "cash_before_ils": round(cash, 2), "cash_after_ils": round(cash + out["refund_ils"], 2),
+        "what_this_is": ("Bookkeeping on the model book, not a trade: nothing is bought or sold. It records "
+                         "losses the year's earlier sells never recorded, and the tax account refunds the tax "
+                         "charged on gains those losses offset."),
+    })
+    if out["unrecorded_loss_ils"] > -0.01:
+        out.update({"ok": False, "reason": "the book's realised gain is not below the account's; nothing to record."})
+        return out
+    if not confirm:
+        out["note"] = "nothing written. Re-send with confirm=true to record it."
+        return out
+    # The loss first, the refund second: if the settlement fails the record still
+    # says what is owed back, and the next settlement pays it.
+    await ledger.record_leg(
+        session, user, ticker="CASH", txn_type=ledger.ADJUST, quantity=0.0, value_ils=0.0,
+        tax_ils=0.0, gain_ils=out["unrecorded_loss_ils"], source=BASELINE_SOURCE,
+        note=(f"{now.year} losses of {len(blind)} sells with no recorded gain: realised "
+              f"{out['true_net_gain_ils']:,.2f} vs account {out['account_net_gain_ils']:,.2f}")[:255])
+    settled = await settle(session, user, now=now)
+    await session.commit()
+    out.update({"applied": True, "settled": settled,
+                "cash_after_ils": round(float(await get_cash(session, user) or 0.0), 2)})
+    logger.info("tax loss baseline %s: %s recorded %.2f, refunded %.2f", now.year,
+                getattr(user, "email", "?"), out["unrecorded_loss_ils"], -float(settled.get("settled_ils") or 0))
+    return out

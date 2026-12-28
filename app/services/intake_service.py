@@ -214,6 +214,10 @@ async def buy_into_book(
             buy_ils = float(shares) * float(price) * float(fx_rate(price_currency(market, None)) or 1.0)
             if room is not None and buy_ils > room + _lc.TOLERANCE_PTS / 100.0 * nav:
                 raise _lc.OverCeiling(_lc.refusal(tk, _lc.share_pct(nav, held), buy_ils, nav))
+            # PR 184: nor one fund past its own cap.
+            _fr = _lc.fund_room_ils(nav, held, tk)
+            if _fr is not None and buy_ils > _fr + _lc.TOLERANCE_PTS / 100.0 * nav:
+                raise _lc.OverCeiling(_lc.fund_refusal(tk, held.get(tk, 0.0), buy_ils, nav))
     existing = next((p for p in rows if (p.ticker or "").upper() == tk), None)
     if existing is not None:
         # Blend the basis so gain/loss stays honest after topping up.

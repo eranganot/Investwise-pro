@@ -224,6 +224,39 @@
   must fail on HEAD. Validate the instrument before believing the number.
 - **D36 · 2026-10-07 (PR 104c.1) · `conftest.py` fails the run on any unregistered skip; caches have TTL settings tests can zero.**
 - **D37 · 2026-10-05 (PR 94) · CI cancels duplicate runs for the same SHA.**
+- **D169 · 2026-12-24 (PR 185) · A strategy takes NEW money only if it beat SPY after tax over the whole backtest AND
+  since the 2022 split; sleeves already held are the owner's to decide; a passing strategy is added at once.** Owner,
+  2026-12-24 ("block new ones only"; "sure" to adding one that passes before any shadow period, against Claude's
+  recommendation that everything wait). The shrinking-edge reading against SPY (taken off the card by D90) is shown
+  again as a warning beside D90's own-fund verdict; neither refuses. No measurement is not a pass. The backtest tests
+  do not separate the leveraged rules from each other, so what limits them is D168 (15% / 22.5% per fund) and D167
+  (the 35% limit), and what could tell them apart is the shadow book (not built).
+- **D168 · 2026-12-24 (PR 184) · No single 2x/3x fund past 15% of the book (a 2x fund 22.5%); the 70% ceiling on all
+  of them stays.** Owner, 2026-12-24, on a replay of 30 Sep - 23 Oct at 10 / 15 / 20% (-3.7 / -6.4 / -8.8% against
+  -12.7% uncapped): 10 leaves leverage too small for the 30%/yr goal, 20 still lets one fund cost about 9 points in a
+  month. Scaled by leverage so a 2x and a 3x fund carry the same exposure (45% of the book). A sleeve larger than its
+  fund's cap keeps its size; the part above the cap is managed in the core (D125's mechanism). Two like funds still
+  add up (SOXL and TQQQ at 15% each): the same-bet rule is what is meant to catch that -- to check (BACKLOG SP).
+- **D167 · 2026-12-24 (PR 183) · The drawdown limit has two levels: a warning from 20%, a hard limit above 35%.**
+  Owner, 2026-12-24. Replaces D164 (a hard 20%) and the guard level of D163 (75% of the budget). The reviewer, the
+  resize gate and the retune's refusal judge against 35; 20 only warns. The book's guard fires at the hard limit
+  itself: a de-risk at 15% or at 26% would be a sale inside the band the owner asked to be a warning, and would sell
+  the index near the bottom of an ordinary fall (SPY's worst in ten years: 33.7%). Measured from 2026-12-07, as before.
+- **D166 · 2026-12-24 (PR 182) · Beat SPY first, 30%/yr second, the drawdown limit third; the index is the core.**
+  Owner, 2026-12-24, after the review of 16 Aug - 22 Dec. Reverses the order of D155 ("the drawdown budget wins over
+  the 30%/yr goal"). Decided with it: the drawdown limit becomes a warning from 20% to 35% and a hard limit above 35%
+  (replaces D164's hard 20%); a cap on each single leveraged fund, the 70% total ceiling unchanged; a strategy gets
+  money only after it beats SPY after tax in backtest, out of sample, and as a shadow book -- the two sleeves held
+  today (2x Gold Trend, Quality Momentum 5) fail the first test and WAIT for that gate, they are not moved now;
+  "park idle sleeve money in SPY" is a variant to backtest, not a switch (for Quality Momentum 5 the T-bills are the
+  rule). The book stays a model book.
+- **D165 · 2026-12-24 (PR 181) · A year's sells that recorded no gain are corrected once, by their sum, from the
+  book's own totals.** Owner, 2026-12-24: "use the accounting identity, as a one-off correction: ok". The per-sale
+  rebuild was rejected: the ledger cannot replay the book before 2026-09-30, and 757 of the 1,169 tax was charged in
+  Aug-Sep. Realised gain before tax = cost basis - money put in + tax charged; the shortfall against the account is
+  written as one `tax_loss_baseline` leg and the ordinary settlement refunds it. Never a gain, once a year, dry run by
+  default, applied only on the owner's word. A documented limit that costs money is a BACKLOG row with a size, not a
+  docstring.
 - **D164 · 2026-12-07 (PR 180.3) · The optimiser treats the drawdown budget as a hard limit and shows what breaking it
   buys.** Owner, 2026-12-07: "Hard limit, show the cost". In the book reviewer (`book_optimizer._judge_budget`, over
   `_judge`): with the book as held inside the budget, a change whose worst fall at the bar would end over it is never
